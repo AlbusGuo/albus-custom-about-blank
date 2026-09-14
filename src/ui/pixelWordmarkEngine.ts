@@ -357,12 +357,21 @@ export class PixelWordmarkEngine {
     const titleEl = this.containerEl.querySelector<HTMLElement>(
       ".about-blank-wordmark-title:not([hidden])",
     );
-    const text = titleEl?.textContent?.trim();
-    if (!titleEl || !text) {
+    const titleTextEl = titleEl?.querySelector<HTMLElement>(
+      ".about-blank-wordmark-title-text",
+    ) ?? titleEl;
+    const sourceText = titleTextEl?.textContent?.trim();
+    if (!titleEl || !titleTextEl || !sourceText) {
       return;
     }
     const rect = titleEl.getBoundingClientRect();
-    const style = this.getView().getComputedStyle(titleEl);
+    const style = this.getView().getComputedStyle(titleTextEl);
+    const textSecurity = style.getPropertyValue("-webkit-text-security").trim();
+    const text = textSecurity && textSecurity !== "none"
+      ? Array.from(sourceText, (character) => (
+        /\s/u.test(character) ? character : "\u25a0"
+      )).join("")
+      : sourceText;
     context.font = [
       style.fontStyle,
       style.fontWeight,

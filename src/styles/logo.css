@@ -2,8 +2,6 @@
   max-width: none !important;
 }
 
-
-
 .workspace-leaf-content[data-type="empty"] .empty-state-container.logo-mask::before,
 .workspace-leaf-content[data-type="empty"] .empty-state-container.logo-original::before {
   content: none;
@@ -96,6 +94,14 @@
   font-family: var(--font-interface);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.about-blank-wordmark-title-text {
+  display: block;
+}
+
+.about-blank-wordmark-title-measure {
+  display: none;
 }
 
 .about-blank-pixel-wordmark-canvas {

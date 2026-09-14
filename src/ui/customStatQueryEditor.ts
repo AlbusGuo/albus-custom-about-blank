@@ -118,7 +118,7 @@ export class CustomStatQueryEditor {
     });
     groupEl.dataset.root = String(isRoot);
     const headerEl = groupEl.createDiv({
-      cls: "filter-group-header about-blank-filter-group-header",
+      cls: "filter-group-header",
     });
     const joinSelect = headerEl.createEl("select", {
       cls: "conjunction dropdown",
@@ -165,11 +165,11 @@ export class CustomStatQueryEditor {
 
     if (group.conditions.length > 0) {
       const childrenEl = groupEl.createDiv({
-        cls: "filter-group-statements about-blank-filter-group-children",
+        cls: "filter-group-statements",
       });
       group.conditions.forEach((node, index) => {
         const rowEl = childrenEl.createDiv({
-          cls: "filter-row about-blank-filter-item-row",
+          cls: "filter-row",
         });
         const conjunction = index === 0
           ? "条件"
@@ -189,7 +189,7 @@ export class CustomStatQueryEditor {
     }
     this.renderAddActions(
       groupEl.createDiv({
-        cls: "filter-group-actions about-blank-filter-group-footer",
+        cls: "filter-group-actions",
       }),
       group,
     );
@@ -207,7 +207,7 @@ export class CustomStatQueryEditor {
       cls: "filter-expression metadata-property about-blank-filter-item-content",
     });
     const actionEl = contentEl.createDiv({
-      cls: "filter-row-actions about-blank-filter-item-action",
+      cls: "filter-row-actions",
     });
     const fieldType = this.catalog.getFieldType(condition.field);
 

@@ -36,7 +36,6 @@ export class OptionPicker {
     this.triggerEl = parentEl.createEl("button", {
       cls: [
         "combobox-button",
-        "about-blank-filter-option-trigger",
         ...options.className.split(/\s+/).filter(Boolean),
       ],
       attr: {

@@ -456,6 +456,8 @@
 .about-blank-layout-classic
   .about-blank-component-hero
   .about-blank-wordmark-title {
+  position: relative;
+  display: inline-block;
   max-width: min(700px, 62vw);
   overflow: visible;
   font-size: var(--about-blank-logo-render-size);
@@ -463,6 +465,23 @@
   line-height: 1;
   letter-spacing: -0.035em;
   text-overflow: clip;
+}
+
+.about-blank-layout-classic
+  .about-blank-component-hero
+  .about-blank-wordmark-title-text {
+  position: absolute;
+  inset: 0;
+}
+
+.workspace-leaf-content[data-type="empty"]
+  .empty-state-container.about-blank-layout-classic
+  .about-blank-wordmark-title-measure {
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-text-security: none !important;
 }
 
 .workspace-leaf-content[data-type="empty"]

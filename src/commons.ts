@@ -20,9 +20,3 @@ export const loggerOnError = (
     : new Error(String(error));
   console.error("Error on About Blank:", errorObj);
 };
-
-// =============================================================================
-
-export const adjustInt = (num: number): number => {
-  return Math.trunc(num);
-};

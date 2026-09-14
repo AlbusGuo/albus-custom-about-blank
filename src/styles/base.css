@@ -1,11 +1,6 @@
 :root {
-  --about-blank-empty-state-display: none;
-  --about-blank-icon-text-gap: 10px;
-  --about-blank-empty-state-list-margin-top: 10px;
-  --about-blank-empty-state-list-margin-top-mobile: 40px;
   --about-blank-logo-image: none;
   --about-blank-logo-size: 120px;
-  --about-blank-logo-position: top;
 }
 
 
@@ -13,37 +8,27 @@
 
 .workspace-split.mod-root .empty-state-action:not(.about-blank-visible),
 .workspace-split.mod-root .empty-state-title:not(.about-blank-visible) {
-  display: var(--about-blank-empty-state-display);
+  display: none;
 }
 
 .workspace-split.mod-root .empty-state-container.about-blank-managed .empty-state-action[hidden] {
   display: none !important;
 }
 
-.about-blank-button-container {
-  display: flex;
-  flex-direction: row;
-  justify-content: center;
-  align-items: center;
-  height: 40px;
-  width: 40px;
-}
-
-
 .workspace-split.mod-root .empty-state-container.about-blank-managed .empty-state-action-list {
-    display: flex;
-    flex-wrap: wrap; 
-  justify-content: center; 
-    gap: 0;
-    border-radius: 4px;
-    box-shadow: var(--input-shadow);
-    max-width: 100%;
-    box-sizing: border-box;
-    position: relative;
-    top: 0;
-    margin-top: var(--about-blank-empty-state-list-margin-top);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0;
+  border-radius: 4px;
+  box-shadow: var(--input-shadow);
+  max-width: 100%;
+  box-sizing: border-box;
+  position: relative;
+  top: 0;
+  margin-top: 10px;
 }
 
 .workspace-split.mod-root .empty-state-container.about-blank-managed .empty-state-action-list.is-mobile {
-  margin-top: var(--about-blank-empty-state-list-margin-top-mobile);
+  margin-top: 40px;
 }

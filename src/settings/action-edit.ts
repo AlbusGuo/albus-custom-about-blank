@@ -32,8 +32,6 @@ import {
 export interface PracticalAction {
   icon: string;
   name: string;
-  cmd: boolean;
-  cmdId: string;
   callback: () => Promise<void> | void;
 }
 
@@ -80,8 +78,6 @@ export const toPracticalAction = (
   return {
     icon,
     name: `${action.name}`, // Force to String
-    cmd: action.cmd === true, // Force to Boolean
-    cmdId: `${action.cmdId}`, // Force to String
     callback,
   };
 };

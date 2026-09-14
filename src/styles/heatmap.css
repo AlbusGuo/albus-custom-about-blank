@@ -13,7 +13,7 @@
   );
   --about-blank-heatmap-isometric-shadow-color: rgb(0 0 0);
   overflow: visible; 
-  display: var(--about-blank-heatmap-enabled, block);
+  display: block;
   text-align: center; 
 }
 

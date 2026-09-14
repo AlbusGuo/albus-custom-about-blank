@@ -77,14 +77,3 @@ export const normalizeNewTabLayout = (
     legacySettings.heatmapStyle === "isometric" ? "isometric" : "classic",
   );
 };
-
-export const isNewTabLayoutSettings = (value: unknown): boolean => {
-  if (
-    !isRecord(value)
-    || value.version !== 2
-    || !isLayoutPreset(value.preset)
-  ) {
-    return false;
-  }
-  return true;
-};

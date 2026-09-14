@@ -11,7 +11,6 @@ import {
 import {
   ACTION_KINDS,
   type Action,
-  genNewCmdId,
   isActionComplete,
   newActionClone,
 } from "src/settings/action-basic";
@@ -50,10 +49,6 @@ import {
 } from "src/commons";
 
 import type AboutBlank from "src/main";
-
-import {
-  ConfirmModal,
-} from "src/ui/confirmModal";
 
 import {
   PointerSortController,
@@ -312,7 +307,6 @@ export class AboutBlankSettingTab extends PluginSettingTab {
         cls: [
           "clickable-icon",
           "about-blank-action-editor-icon-picker",
-          "about-blank-logo-file-picker",
         ],
         attr: {
           type: "button",
@@ -691,16 +685,6 @@ export class AboutBlankSettingTab extends PluginSettingTab {
               button.setIcon("trash")
                 .setTooltip("删除")
                 .onClick(async () => {
-                  const confirmed = await ConfirmModal.confirm(this.app, {
-                    title: "删除文件统计",
-                    message: `确定要删除文件统计 "${stat.displayName.trim() || `文件统计 ${index + 1}`}" 吗?`,
-                    confirmText: "删除",
-                    cancelText: "取消",
-                    danger: true,
-                  });
-                  if (!confirmed) {
-                    return;
-                  }
                   const previousEditorIndex = this.customStatEditorIndex;
                   this.plugin.settings.customStats.splice(index, 1);
                   if (previousEditorIndex === index) {
@@ -759,16 +743,6 @@ export class AboutBlankSettingTab extends PluginSettingTab {
               button.setIcon("trash")
                 .setTooltip("删除")
                 .onClick(async () => {
-                  const confirmed = await ConfirmModal.confirm(this.app, {
-                    title: "删除日期统计",
-                    message: `确定要删除日期统计 "${stat.title.trim() || `日期统计 ${index + 1}`}" 吗?`,
-                    confirmText: "删除",
-                    cancelText: "取消",
-                    danger: true,
-                  });
-                  if (!confirmed) {
-                    return;
-                  }
                   const previousEditorIndex = this.dateStatEditorIndex;
                   this.plugin.settings.dateStats.splice(index, 1);
                   if (previousEditorIndex === index) {
@@ -1147,16 +1121,6 @@ export class AboutBlankSettingTab extends PluginSettingTab {
         .setIcon('trash')
         .setTooltip('删除快捷方式')
         .onClick(async () => {
-          const confirmed = await ConfirmModal.confirm(this.app, {
-            title: '删除快捷方式',
-            message: `确定要删除快捷方式 "${action.name.trim() || `快捷方式 ${index + 1}`}" 吗?`,
-            confirmText: '删除',
-            cancelText: '取消',
-            danger: true,
-          });
-          if (!confirmed) {
-            return;
-          }
           const previousEditorIndex = this.actionEditorIndex;
           this.plugin.settings.actions.splice(index, 1);
           if (previousEditorIndex === index) {
@@ -1228,7 +1192,6 @@ export class AboutBlankSettingTab extends PluginSettingTab {
   private openNewActionEditor(): void {
     this.closeActionEditor();
     const draft = newActionClone();
-    draft.cmdId = genNewCmdId(this.plugin.settings);
     let savedIndex: number | null = null;
     this.actionEditorIndex = null;
     this.actionEditorModal = new ActionEditorModal(this.app, draft, {
@@ -1393,10 +1356,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     group: "actions" | "custom-stats" | "date-stats",
     index: number,
   ): void => {
-    setting.settingEl.addClass(
-      "about-blank-draggable-setting",
-      "about-blank-pointer-sort-setting",
-    );
+    setting.settingEl.addClass("about-blank-pointer-sort-setting");
     setting.settingEl.dataset.sortGroup = group;
     setting.settingEl.dataset.sortIndex = index.toString();
     const dragHandle = setting.controlEl.createDiv({
@@ -1516,7 +1476,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
         items,
         value: currentSource,
         ariaLabel: "选择热力图数据来源",
-        className: "about-blank-heatmap-data-source",
+        className: "",
         onSelect: (value: string) => {
           this.plugin.settings.heatmapDataSource = value;
           void (async () => {
