@@ -249,14 +249,6 @@
   margin: 0;
 }
 
-.about-blank-layout-isometric
-  .about-blank-component-search
-  .about-blank-search-panel {
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-}
-
 .about-blank-stat-platform {
   --about-blank-stat-platform-accent: var(--interactive-accent);
   --about-blank-stat-platform-color: color-mix(

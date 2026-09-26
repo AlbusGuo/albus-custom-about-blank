@@ -1,25 +1,48 @@
 .about-blank-search-panel {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
+  z-index: 100;
+  top: var(--about-blank-search-panel-top, 0);
+  right: auto;
+  bottom: auto;
+  left: var(--about-blank-search-panel-left, 0);
+  box-sizing: border-box;
+  width: var(--about-blank-search-panel-width, 100%);
+  max-width: 100%;
   height: 54px;
   overflow: hidden;
   border-radius: var(--input-radius);
   background-color: var(--background-primary);
   border: var(--input-border-width) solid var(--background-modifier-border);
-  transition: height 0.25s ease, box-shadow 0.2s ease;
+  transform-origin: center top;
+  transition:
+    height 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 260ms ease;
+}
+
+.about-blank-search-panel:not(.is-positioned) {
+  visibility: hidden;
 }
 
 .about-blank-search-panel.is-expanded {
-  position: absolute;
   z-index: 1000;
-  top: var(--about-blank-search-panel-top);
-  right: auto;
-  left: var(--about-blank-search-panel-left);
-  width: var(--about-blank-search-panel-width);
   height: 420px;
+  border-color: color-mix(
+    in srgb,
+    var(--interactive-accent) 24%,
+    var(--background-modifier-border)
+  );
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+}
+
+.about-blank-search-panel:is(.is-expanded, .is-collapsing) {
+  will-change: height, box-shadow;
+}
+
+.about-blank-search-panel.opens-upward {
+  top: auto;
+  bottom: var(--about-blank-search-panel-bottom, 0);
+  transform-origin: center bottom;
 }
 
 .about-blank-search-panel.is-expanded.opens-upward {
@@ -91,4 +114,28 @@
 .about-blank-search-panel .search-results-container {
   flex: 1 1 auto;
   overflow-y: auto;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-8px);
+  transition:
+    opacity 180ms ease,
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.about-blank-search-panel.opens-upward .search-results-container {
+  transform: translateY(8px);
+}
+
+.about-blank-search-panel.is-expanded .search-results-container {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+  transition-delay: 55ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .about-blank-search-panel,
+  .about-blank-search-panel .search-results-container {
+    transition: none;
+  }
 }

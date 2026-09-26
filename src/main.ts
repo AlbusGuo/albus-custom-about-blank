@@ -148,6 +148,7 @@ export default class AboutBlank extends Plugin {
     HTMLElement,
     (detachLeaf: boolean) => void
   >();
+  private embeddedSearchPlacements = new Map<HTMLElement, () => void>();
   private newTabObserver: MutationObserver | null = null;
   private newTabRenderFrame: number | null = null;
   private newTabDataRenderFrame: number | null = null;
@@ -782,6 +783,14 @@ export default class AboutBlank extends Plugin {
     if (!stackEl || !container.isConnected) {
       return;
     }
+    const syncEmbeddedSearchPlacement = (): void => {
+      const searchHost = container.querySelector<HTMLElement>(
+        '.about-blank-embedded-search',
+      );
+      if (searchHost) {
+        this.embeddedSearchPlacements.get(searchHost)?.();
+      }
+    };
 
     const componentIds = getPresetComponentOrder(this.settings.newTabLayout.preset);
     const preset = this.settings.newTabLayout.preset;
@@ -871,6 +880,7 @@ export default class AboutBlank extends Plugin {
       ...resolvedHeights.map(([componentId, height]) => `${componentId}:${height ?? 'auto'}`),
     ].join('|');
     if (this.newTabLayoutSignatures.get(container) === layoutSignature) {
+      syncEmbeddedSearchPlacement();
       return;
     }
     this.newTabLayoutSignatures.set(container, layoutSignature);
@@ -899,6 +909,7 @@ export default class AboutBlank extends Plugin {
         }
       });
     }
+    syncEmbeddedSearchPlacement();
   };
 
   private getOpenNewTabContexts = (): Array<{
@@ -1008,6 +1019,7 @@ export default class AboutBlank extends Plugin {
   private cleanupEmbeddedSearches = (detachLeaves: boolean): void => {
     this.embeddedSearchCleanups.forEach((cleanup) => cleanup(detachLeaves));
     this.embeddedSearchCleanups.clear();
+    this.embeddedSearchPlacements.clear();
   };
 
   private pruneDetachedNewTabResources = (): void => {
@@ -1508,9 +1520,9 @@ export default class AboutBlank extends Plugin {
   // 嵌入搜索框到新标签页 (Float Search 原生搜索引擎)
   //
   // DOM 结构:
-  //   .about-blank-embedded-search        ← 占位器 (56px 流式布局)
-  //     .about-blank-search-panel         ← 绝对定位面板 (56px 折叠 / 420px 展开)
-  //       workspace-split > ... > search  ← Obsidian 原生搜索视图
+  //   .about-blank-embedded-search        ← 54px 流式布局锚点
+  //   .about-blank-search-panel           ← 组件栈内固定挂载的浮动面板
+  //     workspace-split > ... > search    ← Obsidian 原生搜索视图
   //
   private createEmbeddedSearch = (actionListEl: HTMLElement, _emptyView: UnsafeEmptyView): void => {
     try {
@@ -1525,21 +1537,25 @@ export default class AboutBlank extends Plugin {
       if (!searchComponent) {
         return;
       }
-      const componentStack = searchComponent.closest('.about-blank-component-stack');
+      const componentStack = searchComponent.closest<HTMLElement>(
+        '.about-blank-component-stack',
+      );
       const ownerDocument = searchComponent.ownerDocument;
       const ownerWindow = ownerDocument.defaultView ?? window;
       const previousActiveLeaf = this.app.workspace.getMostRecentLeaf();
+      const searchBoundsEl = container instanceof HTMLElement ? container : searchComponent;
+      const searchPanelHostEl = componentStack ?? searchBoundsEl;
 
-      // 占位器 (固定 56px, 参与文档流)
-      const placeholderEl = document.createElement("div");
+      // 占位器 (固定 54px, 参与文档流)
+      const placeholderEl = ownerDocument.createElement("div");
       placeholderEl.className = "about-blank-embedded-search";
 
       // 绝对定位面板 (内含 workspace, 提供真实高度)
-      const panelEl = document.createElement("div");
+      const panelEl = ownerDocument.createElement("div");
       panelEl.className = "about-blank-search-panel";
-      placeholderEl.appendChild(panelEl);
 
       searchComponent.appendChild(placeholderEl);
+      searchPanelHostEl.appendChild(panelEl);
 
       // --- Float Search 引擎: WorkspaceSplit + 原生搜索视图 ---
       const rootSplit = new (WorkspaceSplit as unknown as ConstructableWorkspaceSplit)(
@@ -1555,14 +1571,23 @@ export default class AboutBlank extends Plugin {
       leaf.setPinned(true);
       let disposed = false;
       let inputWatchTimer: number | null = null;
+      let collapseTimer: number | null = null;
+      let suggestionSyncFrame: number | null = null;
+      let suggestionSyncUntil = 0;
       let nativeInput: HTMLInputElement | null = null;
-      let onDocClick: ((event: MouseEvent) => void) | null = null;
-      const searchBoundsEl = container instanceof HTMLElement ? container : searchComponent;
+      let onDocPointerDown: ((event: PointerEvent) => void) | null = null;
+      const adjustedSuggestionEls = new Map<HTMLElement, {
+        top: string;
+        topPriority: string;
+        bottom: string;
+        bottomPriority: string;
+      }>();
       const expandedSearchHeight = 420;
       const searchBoundaryGap = 12;
 
       const updateSearchPanelPlacement = () => {
         const boundsRect = searchBoundsEl.getBoundingClientRect();
+        const hostRect = searchPanelHostEl.getBoundingClientRect();
         const placeholderRect = placeholderEl.getBoundingClientRect();
         const viewportBottom = Math.min(
           boundsRect.bottom,
@@ -1572,21 +1597,23 @@ export default class AboutBlank extends Plugin {
           viewportBottom - placeholderRect.top - searchBoundaryGap,
         );
         const opensUpward = availableHeightBelow < expandedSearchHeight;
-        const panelTop = opensUpward
-          ? placeholderRect.bottom - boundsRect.top - expandedSearchHeight
-          : placeholderRect.top - boundsRect.top;
+        const panelTop = placeholderRect.top - hostRect.top;
+        const panelBottom = hostRect.bottom - placeholderRect.bottom;
         const panelLeft = Math.max(
           0,
           Math.min(
-            placeholderRect.left - boundsRect.left,
-            boundsRect.width - placeholderRect.width,
+            placeholderRect.left - hostRect.left,
+            hostRect.width - placeholderRect.width,
           ),
         );
-        placeholderEl.classList.toggle("opens-upward", opensUpward);
         panelEl.classList.toggle("opens-upward", opensUpward);
         panelEl.style.setProperty(
           "--about-blank-search-panel-top",
           `${panelTop}px`,
+        );
+        panelEl.style.setProperty(
+          "--about-blank-search-panel-bottom",
+          `${panelBottom}px`,
         );
         panelEl.style.setProperty(
           "--about-blank-search-panel-left",
@@ -1596,32 +1623,135 @@ export default class AboutBlank extends Plugin {
           "--about-blank-search-panel-width",
           `${placeholderRect.width}px`,
         );
+        panelEl.classList.add("is-positioned");
+      };
+      const clearSuggestionAdjustments = (): void => {
+        adjustedSuggestionEls.forEach((previousStyle, suggestionEl) => {
+          if (previousStyle.top) {
+            suggestionEl.style.setProperty(
+              "top",
+              previousStyle.top,
+              previousStyle.topPriority,
+            );
+          } else {
+            suggestionEl.style.removeProperty("top");
+          }
+          if (previousStyle.bottom) {
+            suggestionEl.style.setProperty(
+              "bottom",
+              previousStyle.bottom,
+              previousStyle.bottomPriority,
+            );
+          } else {
+            suggestionEl.style.removeProperty("bottom");
+          }
+        });
+        adjustedSuggestionEls.clear();
+      };
+      const syncNativeSearchSuggestions = (): void => {
+        if (
+          !nativeInput
+          || !panelEl.classList.contains("is-expanded")
+          || !panelEl.classList.contains("opens-upward")
+        ) {
+          return;
+        }
+        const inputRect = nativeInput.getBoundingClientRect();
+        ownerDocument.querySelectorAll<HTMLElement>(
+          '.search-suggest-container, .suggestion-container',
+        ).forEach((suggestionEl) => {
+          if (panelEl.contains(suggestionEl)) {
+            return;
+          }
+          const suggestionRect = suggestionEl.getBoundingClientRect();
+          const overlapsInputHorizontally = suggestionRect.left < inputRect.right
+            && suggestionRect.right > inputRect.left;
+          if (
+            suggestionRect.width <= 0
+            || suggestionRect.height <= 0
+            || !overlapsInputHorizontally
+          ) {
+            return;
+          }
+          const position = ownerWindow.getComputedStyle(suggestionEl).position;
+          let top = inputRect.bottom;
+          if (position !== "fixed") {
+            const offsetParent = suggestionEl.offsetParent;
+            if (offsetParent instanceof HTMLElement) {
+              const parentRect = offsetParent.getBoundingClientRect();
+              top = inputRect.bottom - parentRect.top + offsetParent.scrollTop;
+            } else {
+              top += ownerWindow.scrollY;
+            }
+          }
+          if (!adjustedSuggestionEls.has(suggestionEl)) {
+            adjustedSuggestionEls.set(suggestionEl, {
+              top: suggestionEl.style.getPropertyValue("top"),
+              topPriority: suggestionEl.style.getPropertyPriority("top"),
+              bottom: suggestionEl.style.getPropertyValue("bottom"),
+              bottomPriority: suggestionEl.style.getPropertyPriority("bottom"),
+            });
+          }
+          suggestionEl.style.setProperty("top", `${top}px`, "important");
+          suggestionEl.style.setProperty("bottom", "auto", "important");
+        });
+      };
+      const runSuggestionSync = (): void => {
+        suggestionSyncFrame = null;
+        if (disposed || ownerWindow.performance.now() > suggestionSyncUntil) {
+          return;
+        }
+        syncNativeSearchSuggestions();
+        suggestionSyncFrame = ownerWindow.requestAnimationFrame(runSuggestionSync);
+      };
+      const startSuggestionSync = (): void => {
+        if (!panelEl.classList.contains("opens-upward")) {
+          return;
+        }
+        suggestionSyncUntil = ownerWindow.performance.now() + 400;
+        if (suggestionSyncFrame === null) {
+          suggestionSyncFrame = ownerWindow.requestAnimationFrame(runSuggestionSync);
+        }
       };
       const expandSearchPanel = () => {
-        updateSearchPanelPlacement();
-        placeholderEl.classList.add("is-expanded");
-        panelEl.classList.add("is-expanded");
-        if (panelEl.parentElement !== searchBoundsEl) {
-          searchBoundsEl.appendChild(panelEl);
+        if (disposed || panelEl.classList.contains("is-expanded")) {
+          return;
         }
+        if (collapseTimer !== null) {
+          ownerWindow.clearTimeout(collapseTimer);
+          collapseTimer = null;
+        }
+        updateSearchPanelPlacement();
+        panelEl.classList.remove("is-collapsing");
         componentStack?.classList.add("about-blank-search-is-expanded");
+        void panelEl.offsetHeight;
+        panelEl.classList.add("is-expanded");
+        startSuggestionSync();
       };
       const collapseSearchPanel = () => {
-        panelEl.classList.remove("is-expanded", "opens-upward");
-        panelEl.style.removeProperty("--about-blank-search-panel-top");
-        panelEl.style.removeProperty("--about-blank-search-panel-left");
-        panelEl.style.removeProperty("--about-blank-search-panel-width");
-        if (panelEl.parentElement !== placeholderEl) {
-          placeholderEl.appendChild(panelEl);
+        if (disposed || !panelEl.classList.contains("is-expanded")) {
+          return;
         }
-        placeholderEl.classList.remove("is-expanded");
-        placeholderEl.classList.remove("opens-upward");
-        componentStack?.classList.remove("about-blank-search-is-expanded");
+        panelEl.classList.remove("is-expanded");
+        panelEl.classList.add("is-collapsing");
+        if (suggestionSyncFrame !== null) {
+          ownerWindow.cancelAnimationFrame(suggestionSyncFrame);
+          suggestionSyncFrame = null;
+        }
+        clearSuggestionAdjustments();
+        if (collapseTimer !== null) {
+          ownerWindow.clearTimeout(collapseTimer);
+        }
+        collapseTimer = ownerWindow.setTimeout(() => {
+          collapseTimer = null;
+          if (!panelEl.classList.contains("is-expanded")) {
+            panelEl.classList.remove("is-collapsing");
+            componentStack?.classList.remove("about-blank-search-is-expanded");
+          }
+        }, 360);
       };
       const onSearchViewportResize = () => {
-        if (placeholderEl.classList.contains("is-expanded")) {
-          updateSearchPanelPlacement();
-        }
+        updateSearchPanelPlacement();
       };
       ownerWindow.addEventListener("resize", onSearchViewportResize);
       ownerDocument.addEventListener("scroll", onSearchViewportResize, true);
@@ -1631,12 +1761,22 @@ export default class AboutBlank extends Plugin {
         }
         disposed = true;
         this.embeddedSearchCleanups.delete(placeholderEl);
+        this.embeddedSearchPlacements.delete(placeholderEl);
         if (inputWatchTimer !== null) {
           ownerWindow.clearTimeout(inputWatchTimer);
           inputWatchTimer = null;
         }
-        if (onDocClick) {
-          ownerDocument.removeEventListener("click", onDocClick, true);
+        if (collapseTimer !== null) {
+          ownerWindow.clearTimeout(collapseTimer);
+          collapseTimer = null;
+        }
+        if (suggestionSyncFrame !== null) {
+          ownerWindow.cancelAnimationFrame(suggestionSyncFrame);
+          suggestionSyncFrame = null;
+        }
+        clearSuggestionAdjustments();
+        if (onDocPointerDown) {
+          ownerDocument.removeEventListener("pointerdown", onDocPointerDown, true);
         }
         panelEl.removeEventListener("focusin", expandSearchPanel);
         panelEl.removeEventListener("pointerdown", expandSearchPanel);
@@ -1651,6 +1791,7 @@ export default class AboutBlank extends Plugin {
         placeholderEl.remove();
       };
       this.embeddedSearchCleanups.set(placeholderEl, cleanupEmbeddedSearch);
+      this.embeddedSearchPlacements.set(placeholderEl, updateSearchPanelPlacement);
 
       void leaf.setViewState({
         type: "search",
@@ -1708,7 +1849,7 @@ export default class AboutBlank extends Plugin {
         }
 
         // 点击面板外部收起
-        onDocClick = (event: MouseEvent) => {
+        onDocPointerDown = (event: PointerEvent) => {
           const target = event.target as Node;
           if (placeholderEl.contains(target) || panelEl.contains(target)) {
             return;
@@ -1729,7 +1870,7 @@ export default class AboutBlank extends Plugin {
           }
           collapseSearchPanel();
         };
-        ownerDocument.addEventListener("click", onDocClick, true);
+        ownerDocument.addEventListener("pointerdown", onDocPointerDown, true);
       };
       inputWatchTimer = ownerWindow.setTimeout(watchNativeInput, 300);
     } catch (error) {
