@@ -1,5 +1,9 @@
 import builtins from "builtin-modules";
 import esbuild from "esbuild";
+import {
+  copyFileSync,
+  mkdirSync,
+} from "node:fs";
 import process from "process";
 
 const banner = `/*
@@ -9,6 +13,10 @@ if you want to view the source, please visit the github repository of this plugi
 `;
 
 const prod = process.argv[2] === "production";
+const distDir = "dist";
+
+mkdirSync(distDir, { recursive: true });
+copyFileSync("manifest.json", `${distDir}/manifest.json`);
 
 const context = await esbuild.context({
   banner: {
@@ -37,7 +45,7 @@ const context = await esbuild.context({
   logLevel: "info",
   sourcemap: prod ? false : "inline",
   treeShaking: true,
-  outfile: "main.js",
+  outfile: `${distDir}/main.js`,
   minify: prod,
   legalComments: "eof",
 });
@@ -45,7 +53,7 @@ const context = await esbuild.context({
 const cssContext = await esbuild.context({
   entryPoints: ["src/styles/index.css"],
   bundle: true,
-  outfile: "styles.css",
+  outfile: `${distDir}/styles.css`,
   minify: prod,
   logLevel: "info",
 });

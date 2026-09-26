@@ -8,9 +8,12 @@
 # npm
 node_modules
 
-# Don't include the compiled main.js file in the repo.
-# They should be uploaded to GitHub releases instead.
-main.js
+# Legacy root build outputs
+/main.js
+/styles.css
+
+# Build output
+/dist/
 
 # Exclude sourcemaps
 *.map
@@ -24,3 +27,4 @@ data.json
 ref
 Plugin guidelines.md
 Obsidian 模块化选项选择器参考.md
+/dist
