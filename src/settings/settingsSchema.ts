@@ -17,9 +17,11 @@ import {
 
 export interface AboutBlankSettings {
   newTabLayout: NewTabLayoutSettings;
+  logoEnabled: boolean;
   logoPath: string;
   logoIcon: string;
   wordmarkText: string;
+  wordmarkFontFamily: string;
   particleEffectEnabled: boolean;
   particleUseCustomColor: boolean;
   particleColor: string;
@@ -30,8 +32,10 @@ export interface AboutBlankSettings {
   particleDisturbRadius: number;
   particleDisturbStrength: number;
   logoSize: number;
+  showStats: boolean;
   showFileCount: boolean;
   showStorageSize: boolean;
+  heatmapEnabled: boolean;
   heatmapDataSource: string;
   heatmapColorSegments: Array<{ min: number; max: number; color: string }>;
   customStats: CustomStatDefinition[];
@@ -53,9 +57,11 @@ export type ParticleAmbientMotion =
 
 const DEFAULT_SETTINGS: AboutBlankSettings = {
   newTabLayout: createNewTabLayout(),
+  logoEnabled: true,
   logoPath: "",
   logoIcon: "",
   wordmarkText: "",
+  wordmarkFontFamily: "",
   particleEffectEnabled: true,
   particleUseCustomColor: false,
   particleColor: "#6c31e3",
@@ -66,8 +72,10 @@ const DEFAULT_SETTINGS: AboutBlankSettings = {
   particleDisturbRadius: 72,
   particleDisturbStrength: 1.45,
   logoSize: 350,
+  showStats: true,
   showFileCount: true,
   showStorageSize: true,
+  heatmapEnabled: true,
   heatmapDataSource: "note.created",
   heatmapColorSegments: [
     { min: 0, max: 0, color: "var(--background-primary)" },

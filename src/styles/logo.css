@@ -91,17 +91,19 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-normal);
-  font-family: var(--font-interface);
+  font-family: var(--about-blank-wordmark-font-family, var(--font-interface)) !important;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .about-blank-wordmark-title-text {
   display: block;
+  font-family: inherit !important;
 }
 
 .about-blank-wordmark-title-measure {
   display: none;
+  font-family: inherit !important;
 }
 
 .about-blank-pixel-wordmark-canvas {

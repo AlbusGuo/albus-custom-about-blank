@@ -249,6 +249,17 @@
   margin: 0;
 }
 
+.about-blank-layout-isometric.about-blank-brand-disabled
+  .about-blank-component-search {
+  gap: 0;
+}
+
+.about-blank-layout-isometric.about-blank-brand-disabled
+  .about-blank-component-search
+  .about-blank-embedded-search {
+  max-width: 100%;
+}
+
 .about-blank-stat-platform {
   --about-blank-stat-platform-accent: var(--interactive-accent);
   --about-blank-stat-platform-color: color-mix(

@@ -524,3 +524,6 @@
     transition: none;
   }
 }
+.about-blank-font-suggestion {
+  font-family: var(--about-blank-font-preview, var(--font-interface));
+}

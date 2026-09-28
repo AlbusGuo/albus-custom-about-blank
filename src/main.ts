@@ -68,6 +68,10 @@ import {
 } from "src/localHtmlBridge";
 
 import {
+  formatCssFontFamily,
+} from "src/utils/font";
+
+import {
   createNewTabLayout,
   getPresetComponentOrder,
   NEW_TAB_LAYOUT_PRESETS,
@@ -171,7 +175,7 @@ export default class AboutBlank extends Plugin {
         () => {
           if (this.pluginReady) {
             this.refreshRenderedActionIcons();
-            if (this.settings.logoIcon) {
+            if (this.settings.logoEnabled && this.settings.logoIcon) {
               this.applyLogoSettings();
             }
           }
@@ -234,7 +238,10 @@ export default class AboutBlank extends Plugin {
       // 监听 vault 索引完成事件, 重新生成热力图数据
       this.registerEvent(
         this.app.metadataCache.on('resolved', () => {
-          if (this.settings.heatmapDataSource.startsWith("note.")) {
+          if (
+            this.settings.heatmapEnabled
+            && this.settings.heatmapDataSource.startsWith("note.")
+          ) {
             this.invalidateHeatmapDerivedCaches();
             if (this.getOpenNewTabContexts().length > 0) {
               this.generateHeatmapData();
@@ -344,7 +351,7 @@ export default class AboutBlank extends Plugin {
     const iconIds = Array.from(new Set(
       [
         ...this.settings.actions.map((action) => action.icon.trim()),
-        this.settings.logoIcon.trim(),
+        this.settings.logoEnabled ? this.settings.logoIcon.trim() : "",
       ]
         .filter((iconId) => (
           iconId.length > 0
@@ -365,6 +372,10 @@ export default class AboutBlank extends Plugin {
       container.querySelectorAll('.about-blank-stats-bubbles')
         .forEach((element) => element.remove());
     });
+    if (!this.settings.showStats) {
+      this.globalRenderStatsImmediate = null;
+      return;
+    }
     this.createStatsBubbles(renderImmediately);
   };
 
@@ -396,6 +407,18 @@ export default class AboutBlank extends Plugin {
       loadedSettingsRecord.newTabLayout,
       loadedSettings as { heatmapStyle?: "flat" | "isometric" },
     );
+    sanitizedSettings.logoEnabled = typeof loadedSettingsRecord.logoEnabled === "boolean"
+      ? loadedSettingsRecord.logoEnabled
+      : defaults.logoEnabled;
+    sanitizedSettings.wordmarkFontFamily = typeof loadedSettingsRecord.wordmarkFontFamily === "string"
+      ? loadedSettingsRecord.wordmarkFontFamily
+      : defaults.wordmarkFontFamily;
+    sanitizedSettings.showStats = typeof loadedSettingsRecord.showStats === "boolean"
+      ? loadedSettingsRecord.showStats
+      : defaults.showStats;
+    sanitizedSettings.heatmapEnabled = typeof loadedSettingsRecord.heatmapEnabled === "boolean"
+      ? loadedSettingsRecord.heatmapEnabled
+      : defaults.heatmapEnabled;
     const legacySettings = loadedSettings;
     const loadedHeatmapSource = legacySettings.heatmapDataSource;
     const legacyFrontmatterField = legacySettings.heatmapFrontmatterField;
@@ -425,6 +448,23 @@ export default class AboutBlank extends Plugin {
 
   private shouldRenderCustomShortcuts = (): boolean => {
     return this.settings.actions.length > 0;
+  };
+
+  private shouldRenderBrand = (): boolean => {
+    return this.settings.logoEnabled || Boolean(this.settings.wordmarkText.trim());
+  };
+
+  private getActiveComponentOrder = (): NewTabComponentId[] => {
+    const preset = this.settings.newTabLayout.preset;
+    return getPresetComponentOrder(preset).filter((componentId) => {
+      if (componentId === "heatmap") {
+        return this.settings.heatmapEnabled;
+      }
+      if (componentId === "hero" && preset === "classic") {
+        return this.shouldRenderBrand();
+      }
+      return true;
+    });
   };
 
   private getComponentShell = (
@@ -479,6 +519,7 @@ export default class AboutBlank extends Plugin {
     titleTextEl.setText(this.settings.wordmarkText);
     titleMeasureEl.setText(this.settings.wordmarkText);
     titleEl.toggleAttribute('hidden', !this.settings.wordmarkText.trim());
+    this.applyWordmarkFontToElement(titleEl);
     return brandEl;
   };
 
@@ -497,6 +538,7 @@ export default class AboutBlank extends Plugin {
     const view = container.ownerDocument.defaultView ?? window;
     if (
       !this.settings.particleEffectEnabled
+      || !this.shouldRenderBrand()
       || this.settings.newTabLayout.preset !== "classic"
       || view.matchMedia("(prefers-reduced-motion: reduce)").matches
       || view.matchMedia("(hover: none)").matches
@@ -586,8 +628,33 @@ export default class AboutBlank extends Plugin {
     });
   };
 
+  private applyWordmarkFontToElement = (titleEl: HTMLElement): void => {
+    const fontFamily = formatCssFontFamily(this.settings.wordmarkFontFamily);
+    if (fontFamily) {
+      titleEl.style.setProperty(
+        '--about-blank-wordmark-font-family',
+        `${fontFamily}, var(--font-interface)`,
+      );
+    } else {
+      titleEl.style.removeProperty(
+        '--about-blank-wordmark-font-family',
+      );
+    }
+  };
+
+  applyWordmarkFontSettings = (): void => {
+    this.getOpenNewTabContexts().forEach(({ container }) => {
+      container.querySelectorAll<HTMLElement>('.about-blank-wordmark-title')
+        .forEach((titleEl) => this.applyWordmarkFontToElement(titleEl));
+    });
+    this.refreshPixelWordmarks();
+  };
+
   private getStatsHost = (container: HTMLElement): HTMLElement | null => {
-    if (this.settings.newTabLayout.preset === "isometric") {
+    if (
+      this.settings.newTabLayout.preset === "isometric"
+      && this.settings.heatmapEnabled
+    ) {
       return this.getComponentShell(container, "heatmap");
     }
     return container.querySelector('.about-blank-component-stack');
@@ -611,7 +678,7 @@ export default class AboutBlank extends Plugin {
       stackEl.dataset.layoutPreset = this.settings.newTabLayout.preset;
     }
 
-    const componentIds = getPresetComponentOrder(this.settings.newTabLayout.preset);
+    const componentIds = this.getActiveComponentOrder();
     const activeComponentIds = new Set(componentIds);
     Array.from(stackEl.children).forEach((child) => {
       if (!(child instanceof HTMLElement) || !child.classList.contains('about-blank-component')) {
@@ -619,6 +686,7 @@ export default class AboutBlank extends Plugin {
       }
       const componentId = child.dataset.componentId as NewTabComponentId | undefined;
       if (componentId && !activeComponentIds.has(componentId)) {
+        this.destroyStatSortControllersIn(child);
         if (componentId === "shortcuts" && child.contains(actionListEl)) {
           container.insertBefore(actionListEl, stackEl.nextSibling);
         }
@@ -641,8 +709,28 @@ export default class AboutBlank extends Plugin {
 
     const searchEl = this.getComponentShell(container, "search");
     const heatmapEl = this.getComponentShell(container, "heatmap");
-    const logoHost = this.ensureBrandHost(container);
-    const statsHost = this.getStatsHost(container);
+    const hasBrandContent = this.shouldRenderBrand();
+    const logoHost = hasBrandContent
+      ? this.ensureBrandHost(container)
+      : null;
+    const statsHost = this.settings.showStats
+      ? this.getStatsHost(container)
+      : null;
+    container.classList.toggle(
+      'about-blank-brand-disabled',
+      !hasBrandContent,
+    );
+    if (!this.settings.logoEnabled) {
+      container.querySelectorAll('.about-blank-logo').forEach((element) => {
+        element.remove();
+      });
+    }
+    if (!hasBrandContent) {
+      this.destroyPixelWordmark(container);
+      container.querySelectorAll('.about-blank-brand').forEach((element) => {
+        element.remove();
+      });
+    }
     if (logoHost) {
       container.querySelectorAll('.about-blank-logo')
         .forEach((element) => {
@@ -792,7 +880,7 @@ export default class AboutBlank extends Plugin {
       }
     };
 
-    const componentIds = getPresetComponentOrder(this.settings.newTabLayout.preset);
+    const componentIds = this.getActiveComponentOrder();
     const preset = this.settings.newTabLayout.preset;
     const gap = componentIds.length > 1 ? 8 : 0;
     const availableHeight = Math.max(0, stackEl.clientHeight - gap * Math.max(0, componentIds.length - 1));
@@ -1004,6 +1092,10 @@ export default class AboutBlank extends Plugin {
       'about-blank-loading',
       'about-blank-layout-pending',
       'about-blank-ready',
+      'about-blank-brand-disabled',
+      'logo-top',
+      'logo-mask',
+      'logo-original',
     );
     container?.querySelector('.about-blank-loader')?.remove();
     container?.querySelectorAll('.about-blank-logo').forEach((el) => el.remove());
@@ -1261,12 +1353,16 @@ export default class AboutBlank extends Plugin {
     }
     this.newTabDataRenderFrame = window.requestAnimationFrame(() => {
       this.newTabDataRenderFrame = null;
-      if (this.heatmapDataCache) {
-        this.globalRenderHeatmap?.();
-      } else {
-        this.generateHeatmapData();
+      if (this.settings.heatmapEnabled) {
+        if (this.heatmapDataCache) {
+          this.globalRenderHeatmap?.();
+        } else {
+          this.generateHeatmapData();
+        }
       }
-      this.globalRenderStatsImmediate?.();
+      if (this.settings.showStats) {
+        this.globalRenderStatsImmediate?.();
+      }
     });
   };
 
@@ -1414,7 +1510,9 @@ export default class AboutBlank extends Plugin {
     }
 
     // 4. 在同一绘制周期渲染热力图和统计项
-    this.scheduleNewTabDataRender();
+    if (this.settings.heatmapEnabled || this.settings.showStats) {
+      this.scheduleNewTabDataRender();
+    }
 
     // 渲染完成: 移除加载动画, 淡入显示
     if (container) {
@@ -1882,6 +1980,19 @@ export default class AboutBlank extends Plugin {
 
   applyHeatmapSettings = (renderImmediately = true): void => {
     try {
+      if (!this.settings.heatmapEnabled) {
+        this.globalRenderHeatmap = null;
+        this.getOpenNewTabContexts().forEach(({ container }) => {
+          const heatmapEl = this.getComponentShell(container, "heatmap");
+          if (heatmapEl) {
+            this.destroyStatSortControllersIn(heatmapEl);
+            heatmapEl.remove();
+          }
+          container.querySelectorAll('.about-blank-heatmap-container')
+            .forEach((heatmapContainer) => heatmapContainer.remove());
+        });
+        return;
+      }
       if (renderImmediately && this.getOpenNewTabContexts().length > 0) {
         this.generateHeatmapData();
       } else if (renderImmediately) {
@@ -2217,6 +2328,10 @@ export default class AboutBlank extends Plugin {
   // 创建统计气泡
   createStatsBubbles = (renderImmediately = true): void => {
     try {
+      if (!this.settings.showStats) {
+        this.globalRenderStatsImmediate = null;
+        return;
+      }
       // 使用类级别缓存, 避免重复计算
       const getStatsData = () => {
         const now = Date.now();
@@ -2341,7 +2456,9 @@ export default class AboutBlank extends Plugin {
       }
 
       const preset = this.settings.newTabLayout.preset;
-      if (preset === "isometric") {
+      const useIsometricStats = preset === "isometric"
+        && this.settings.heatmapEnabled;
+      if (useIsometricStats) {
         const svgEl = statsHost.querySelector('.about-blank-heatmap-isometric-svg');
         if (svgEl instanceof SVGSVGElement) {
           this.renderIsometricStatsLayer(svgEl, orderedStats);
@@ -2354,7 +2471,7 @@ export default class AboutBlank extends Plugin {
       const statsContainer = statsHost.createEl('div', {
         cls: [
           'about-blank-stats-bubbles',
-          `about-blank-stats-${preset}`,
+          'about-blank-stats-classic',
         ],
       });
       const familyStats = this.groupOrderedStatsByFamily(orderedStats);
@@ -3072,7 +3189,7 @@ export default class AboutBlank extends Plugin {
       if (previousIsometricSvg) {
         this.destroyStatSortControllersIn(previousIsometricSvg);
       }
-      const retainedStats = previousIsometricSvg
+      const retainedStats = previousIsometricSvg && this.settings.showStats
         ? Array.from(previousIsometricSvg.querySelectorAll<SVGElement>(
           ':scope > .about-blank-stats-bubbles',
         ))
@@ -3086,7 +3203,7 @@ export default class AboutBlank extends Plugin {
         colorSegments,
         yearCache[newYear],
       );
-      if (isIsometric) {
+      if (isIsometric && this.settings.showStats) {
         const nextIsometricSvg = heatmapContainer.querySelector<SVGSVGElement>(
           '.about-blank-heatmap-isometric-svg',
         );
@@ -3486,19 +3603,31 @@ export default class AboutBlank extends Plugin {
   private applyLogoClassToContainer = (actionListEl: HTMLElement): void => {
     const container = actionListEl.closest('.empty-state-container');
     if (!(container instanceof HTMLElement)) return;
+    if (!this.shouldRenderBrand()) {
+      container.classList.remove('logo-top', 'logo-original', 'logo-mask');
+      container.classList.add(
+        'about-blank-brand-disabled',
+      );
+      container.querySelectorAll('.about-blank-brand').forEach((element) => {
+        element.remove();
+      });
+      this.destroyPixelWordmark(container);
+      return;
+    }
     const logoHost = this.ensureBrandHost(container);
     if (!logoHost) return;
     const logoEl = logoHost.querySelector<HTMLElement>('.about-blank-logo');
-    const shouldShowLogo = this.logoImageReady;
+    const shouldShowLogo = this.settings.logoEnabled && this.logoImageReady;
     const isIsometric = this.settings.newTabLayout.preset === "isometric";
 
+    container.classList.remove('about-blank-brand-disabled');
     container.classList.toggle('logo-top', shouldShowLogo);
     container.classList.toggle('logo-original', shouldShowLogo && isIsometric);
     container.classList.toggle('logo-mask', shouldShowLogo && !isIsometric);
 
     if (!shouldShowLogo) {
       logoEl?.remove();
-      this.destroyPixelWordmark(container);
+      this.ensurePixelWordmark(container);
       return;
     }
 
@@ -3568,6 +3697,33 @@ export default class AboutBlank extends Plugin {
   applyLogoSettings = (): void => {
     try {
       const root = document.documentElement;
+      if (!this.settings.logoEnabled) {
+        root.style.setProperty('--about-blank-logo-image', 'none');
+        this.logoImageReady = false;
+        this.getOpenNewTabContexts().forEach(({ container }) => {
+          this.destroyPixelWordmark(container);
+          container.classList.remove('logo-top', 'logo-mask', 'logo-original');
+          container.querySelectorAll('.about-blank-logo').forEach((element) => {
+            element.remove();
+          });
+          if (this.shouldRenderBrand()) {
+            container.classList.remove('about-blank-brand-disabled');
+            this.ensureBrandHost(container);
+            this.ensurePixelWordmark(container);
+          } else {
+            container.classList.add('about-blank-brand-disabled');
+            container.querySelectorAll('.about-blank-brand').forEach((element) => {
+              element.remove();
+            });
+          }
+        });
+        return;
+      }
+      this.getOpenNewTabContexts().forEach(({ container }) => {
+        container.classList.remove(
+          'about-blank-brand-disabled',
+        );
+      });
       
       // Set logo image
       let logoUrl: string;

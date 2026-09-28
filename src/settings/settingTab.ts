@@ -67,6 +67,10 @@ import {
   type OptionPickerItem,
 } from "src/ui/optionPicker";
 
+import {
+  FontSuggest,
+} from "src/ui/fontSuggest";
+
 // =============================================================================
 
 export class AboutBlankSettingTab extends PluginSettingTab {
@@ -90,6 +94,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
   private wordmarkSaveTimer: number | null = null;
   private particleSettingsTimer: number | null = null;
   private logoPickerPreviewEl: HTMLElement | null = null;
+  private wordmarkFontCleanup: (() => void) | null = null;
 
   constructor(app: App, plugin: AboutBlank) {
     super(app, plugin);
@@ -105,6 +110,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
       this.settingsSortController?.destroy();
       this.settingsSortController = null;
       this.destroySettingsOptionPickers();
+      this.destroyWordmarkFontControl();
       containerEl.empty();
       containerEl.addClass('about-blank-settings-root');
 
@@ -144,6 +150,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
 
   hide(): void {
     this.destroySettingsOptionPickers();
+    this.destroyWordmarkFontControl();
     super.hide();
   }
 
@@ -171,6 +178,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     this.settingsSortController?.destroy();
     this.settingsSortController = null;
     this.destroySettingsOptionPickers();
+    this.destroyWordmarkFontControl();
     contentEl.empty();
     this.actionRowElements.clear();
     this.customStatRowElements.clear();
@@ -285,8 +293,31 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     this.settingsOptionPickers.clear();
   }
 
+  private destroyWordmarkFontControl(): void {
+    this.wordmarkFontCleanup?.();
+    this.wordmarkFontCleanup = null;
+  }
+
   private makeSettingsLogo = (containerEl: HTMLElement): void => {
     const logoGroup = new SettingGroup(containerEl);
+
+    logoGroup.addSetting((enabledSetting) => {
+      enabledSetting
+        .setName("启用 Logo")
+        .setDesc("在新标签页显示 Logo 图像或图标")
+        .addToggle((toggle) => toggle
+          .setValue(this.plugin.settings.logoEnabled)
+          .onChange(async (value) => {
+            try {
+              this.plugin.settings.logoEnabled = value;
+              await this.plugin.saveSettings();
+              this.plugin.refreshAllNewTabs();
+              this.renderCurrentTab();
+            } catch (error) {
+              loggerOnError(error, "保存 Logo 开关失败\n(About Blank)");
+            }
+          }));
+    });
 
     logoGroup.addSetting((logoPathSetting) => {
       const customIconsAvailable = this.plugin.customIconsIntegration.isAvailable();
@@ -378,7 +409,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     logoGroup.addSetting((wordmarkSetting) => {
       wordmarkSetting
         .setName("标题文本")
-        .setDesc("设置新标签页 Logo 旁或下方显示的文本")
+        .setDesc("设置新标签页显示的标题文本")
         .addText((text) => text
           .setPlaceholder("输入新标签页标题")
           .setValue(this.plugin.settings.wordmarkText)
@@ -386,6 +417,93 @@ export class AboutBlankSettingTab extends PluginSettingTab {
             this.plugin.settings.wordmarkText = value;
             this.scheduleWordmarkSave();
           }));
+    });
+
+    logoGroup.addSetting((fontSetting) => {
+      let fontSuggest: FontSuggest | null = null;
+      let dirty = false;
+      let committing = false;
+      let validationVersion = 0;
+      const defaultDescription = "单独设置标题字体. 留空时跟随 Obsidian, 支持搜索和手动输入";
+
+      const updateFontStatus = async (fontFamily: string): Promise<void> => {
+        const version = ++validationVersion;
+        const resolvedFontFamily = fontFamily
+          ? await fontSuggest?.resolveFontFamily(fontFamily)
+          : "";
+        if (version !== validationVersion) {
+          return;
+        }
+        const unavailable = Boolean(fontFamily) && resolvedFontFamily === null;
+        if (
+          resolvedFontFamily !== undefined
+          && resolvedFontFamily !== null
+          && resolvedFontFamily !== this.plugin.settings.wordmarkFontFamily
+        ) {
+          this.plugin.settings.wordmarkFontFamily = resolvedFontFamily;
+          dirty = true;
+          this.plugin.applyWordmarkFontSettings();
+        }
+        fontSetting.setDesc(
+          unavailable ? "未检测到此字体, 请确认字体名称" : defaultDescription,
+        );
+      };
+
+      const commit = async (): Promise<void> => {
+        if (!dirty || committing) {
+          return;
+        }
+        committing = true;
+        try {
+          do {
+            dirty = false;
+            await this.plugin.saveSettingsSilent();
+          } while (dirty);
+        } finally {
+          committing = false;
+        }
+      };
+
+      fontSetting
+        .setName("标题字体")
+        .setDesc(defaultDescription)
+        .addSearch((search) => {
+          search
+            .setPlaceholder("跟随 Obsidian")
+            .setValue(this.plugin.settings.wordmarkFontFamily.trim())
+            .onChange((value) => {
+              this.plugin.settings.wordmarkFontFamily = value.trim() ? value : "";
+              dirty = true;
+              this.plugin.applyWordmarkFontSettings();
+              void updateFontStatus(this.plugin.settings.wordmarkFontFamily);
+            });
+
+          fontSuggest = new FontSuggest(this.app, search.inputEl);
+          void updateFontStatus(this.plugin.settings.wordmarkFontFamily);
+          fontSuggest.onSelect((font) => {
+            search.setValue(font);
+            this.plugin.settings.wordmarkFontFamily = font;
+            dirty = true;
+            this.plugin.applyWordmarkFontSettings();
+            void updateFontStatus(font);
+            fontSuggest?.close();
+            void commit();
+          });
+
+          const commitOnChange = (): void => {
+            void commit();
+          };
+          search.inputEl.addEventListener("change", commitOnChange);
+          this.wordmarkFontCleanup = () => {
+            validationVersion += 1;
+            search.inputEl.removeEventListener("change", commitOnChange);
+            fontSuggest?.destroy();
+            fontSuggest = null;
+            if (dirty) {
+              void commit();
+            }
+          };
+        });
     });
 
     new Setting(containerEl)
@@ -396,7 +514,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     particleGroup.addSetting((enabledSetting) => {
       enabledSetting
         .setName("启用粒子效果")
-        .setDesc("将 2D 新标签页的 Logo 与标题渲染为交互式粒子点阵")
+        .setDesc("将 2D 新标签页的 Logo 和/或标题渲染为交互式粒子点阵")
         .addToggle((toggle) => toggle
           .setValue(this.plugin.settings.particleEffectEnabled)
           .onChange((value) => {
@@ -603,6 +721,29 @@ export class AboutBlankSettingTab extends PluginSettingTab {
   }
 
   private makeSettingsStats = (containerEl: HTMLElement): void => {
+      const enabledGroup = new SettingGroup(containerEl);
+      enabledGroup.addSetting((enabledSetting) => {
+        enabledSetting
+          .setName("启用统计项")
+          .setDesc("在新标签页显示内置, 文件和日期统计项目")
+          .addToggle((toggle) => toggle
+            .setValue(this.plugin.settings.showStats)
+            .onChange(async (value) => {
+              try {
+                this.plugin.settings.showStats = value;
+                await this.plugin.saveSettings();
+                this.plugin.refreshAllNewTabs();
+                this.renderCurrentTab();
+              } catch (error) {
+                loggerOnError(error, "保存统计项开关失败\n(About Blank)");
+              }
+            }));
+      });
+
+      if (!this.plugin.settings.showStats) {
+        return;
+      }
+
       // 默认统计项标题
       new Setting(containerEl)
         .setName("默认")
@@ -1444,6 +1585,28 @@ export class AboutBlankSettingTab extends PluginSettingTab {
 
   private makeSettingsHeatmap = (containerEl: HTMLElement): void => {
     const dataSourceGroup = new SettingGroup(containerEl);
+    dataSourceGroup.addSetting((enabledSetting) => {
+      enabledSetting
+        .setName("启用热力图")
+        .setDesc("在新标签页显示年度文件热力图")
+        .addToggle((toggle) => toggle
+          .setValue(this.plugin.settings.heatmapEnabled)
+          .onChange(async (value) => {
+            try {
+              this.plugin.settings.heatmapEnabled = value;
+              await this.plugin.saveSettings();
+              this.plugin.refreshAllNewTabs();
+              this.renderCurrentTab();
+            } catch (error) {
+              loggerOnError(error, "保存热力图开关失败\n(About Blank)");
+            }
+          }));
+    });
+
+    if (!this.plugin.settings.heatmapEnabled) {
+      return;
+    }
+
     dataSourceGroup.addSetting((dataSourceSetting) => {
       dataSourceSetting
         .setName("数据来源")
