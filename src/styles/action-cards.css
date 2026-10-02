@@ -1,8 +1,10 @@
 body .workspace-leaf-content[data-type="empty"] .empty-state-action-list.about-blank-card-grid {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   justify-content: center;
   align-items: baseline;
+  align-content: center;
   gap: 0;
   box-shadow: none !important;
   border: none;
@@ -13,6 +15,12 @@ body .workspace-leaf-content[data-type="empty"] .empty-state-action-list.about-b
   padding: 0;
   position: relative;
   top: 0;
+}
+
+body .workspace-leaf-content[data-type="empty"]
+  .empty-state-action-list.about-blank-card-grid
+  > .about-blank-card-item {
+  flex: 0 0 auto;
 }
 
 .empty-state-action-list.about-blank-card-grid::before {
