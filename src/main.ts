@@ -371,6 +371,9 @@ export default class AboutBlank extends Plugin {
       this.destroyStatSortControllersIn(container);
       container.querySelectorAll('.about-blank-stats-bubbles')
         .forEach((element) => element.remove());
+      container.querySelectorAll<SVGSVGElement>(
+        '.about-blank-heatmap-isometric-svg',
+      ).forEach((svgEl) => this.updateIsometricStatsViewBox(svgEl));
     });
     if (!this.settings.showStats) {
       this.globalRenderStatsImmediate = null;
@@ -2232,6 +2235,9 @@ export default class AboutBlank extends Plugin {
       this.destroyStatSortControllersIn(container);
       container.querySelectorAll('.about-blank-stats-bubbles')
         .forEach((element) => element.remove());
+      container.querySelectorAll<SVGSVGElement>(
+        '.about-blank-heatmap-isometric-svg',
+      ).forEach((svgEl) => this.updateIsometricStatsViewBox(svgEl));
     });
     this.globalRenderStatsImmediate?.();
   };
@@ -2667,6 +2673,21 @@ export default class AboutBlank extends Plugin {
         x: bottomPoint.x,
         y: bottomPoint.y + platformHeight,
       };
+      const platformPoints = [
+        topPoint,
+        rightPoint,
+        leftPoint,
+        bottomPoint,
+        lowerLeftPoint,
+        lowerRightPoint,
+        lowerBottomPoint,
+      ];
+      const platformBounds = [
+        Math.min(...platformPoints.map((platformPoint) => platformPoint.x)),
+        Math.min(...platformPoints.map((platformPoint) => platformPoint.y)),
+        Math.max(...platformPoints.map((platformPoint) => platformPoint.x)),
+        Math.max(...platformPoints.map((platformPoint) => platformPoint.y)),
+      ];
       const platformEl = createSvg('g', {
         cls: [
           'about-blank-stats-bubbles',
@@ -2680,6 +2701,9 @@ export default class AboutBlank extends Plugin {
           'data-stat-column': positionInRow.toString(),
           'data-isometric-plane': isFileFamily ? 'foreground' : 'background',
           'data-isometric-depth': lowerBottomPoint.y.toFixed(3),
+          'data-isometric-bounds': platformBounds
+            .map((value) => value.toFixed(3))
+            .join(' '),
         },
       });
       platformEl.classList.add(
@@ -2762,7 +2786,66 @@ export default class AboutBlank extends Plugin {
     });
 
     this.sortIsometricScene(svgEl);
+    this.updateIsometricStatsViewBox(svgEl);
     this.setupStatPointerSort(svgEl);
+  };
+
+  private updateIsometricStatsViewBox = (svgEl: SVGSVGElement): void => {
+    const baseViewBox = svgEl.dataset.baseViewBox
+      ?? svgEl.getAttribute('viewBox')
+      ?? '';
+    const baseValues = baseViewBox
+      .trim()
+      .split(/\s+/)
+      .map((value) => Number(value));
+    if (
+      baseValues.length !== 4
+      || baseValues.some((value) => !Number.isFinite(value))
+    ) {
+      return;
+    }
+
+    const [baseX, baseY, baseWidth, baseHeight] = baseValues;
+    let minX = baseX;
+    let minY = baseY;
+    let maxX = baseX + baseWidth;
+    let maxY = baseY + baseHeight;
+    const platforms = svgEl.querySelectorAll<SVGGElement>(
+      '.about-blank-stat-platform[data-isometric-bounds]',
+    );
+    if (platforms.length === 0) {
+      svgEl.setAttribute('viewBox', baseViewBox);
+      return;
+    }
+
+    platforms.forEach((platformEl) => {
+      const bounds = (platformEl.dataset.isometricBounds ?? '')
+        .trim()
+        .split(/\s+/)
+        .map((value) => Number(value));
+      if (
+        bounds.length !== 4
+        || bounds.some((value) => !Number.isFinite(value))
+      ) {
+        return;
+      }
+      minX = Math.min(minX, bounds[0]);
+      minY = Math.min(minY, bounds[1]);
+      maxX = Math.max(maxX, bounds[2]);
+      maxY = Math.max(maxY, bounds[3]);
+    });
+
+    const scenePadding = 1.5;
+    minX -= scenePadding;
+    minY -= scenePadding;
+    maxX += scenePadding;
+    maxY += scenePadding;
+    svgEl.setAttribute(
+      'viewBox',
+      [minX, minY, maxX - minX, maxY - minY]
+        .map((value) => value.toFixed(3))
+        .join(' '),
+    );
   };
 
   private sortIsometricScene = (svgEl: SVGSVGElement): void => {
@@ -3214,6 +3297,7 @@ export default class AboutBlank extends Plugin {
         ) {
           nextIsometricSvg.append(...retainedStats);
           this.sortIsometricScene(nextIsometricSvg);
+          this.updateIsometricStatsViewBox(nextIsometricSvg);
           this.setupStatPointerSort(nextIsometricSvg);
         } else {
           this.globalRenderStatsImmediate?.();
@@ -3384,13 +3468,15 @@ export default class AboutBlank extends Plugin {
       + padding
       + 2;
 
+    const baseViewBox = `${minX} ${minY} ${maxX - minX} ${maxY - minY}`;
     const svgEl = createSvg('svg', {
       cls: 'about-blank-heatmap-isometric-svg',
       attr: {
-        viewBox: `${minX} ${minY} ${maxX - minX} ${maxY - minY}`,
+        viewBox: baseViewBox,
         preserveAspectRatio: 'xMidYMid meet',
         role: 'img',
         'data-week-count': weekCount.toString(),
+        'data-base-view-box': baseViewBox,
       },
     });
     const getTooltipTarget = (event: Event): HTMLElement | null => {

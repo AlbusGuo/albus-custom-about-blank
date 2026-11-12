@@ -232,7 +232,10 @@
 
 /* Pixel telemetry rails flanking the central content. */
 .about-blank-stats-classic {
-  --about-blank-stat-rail-distance: clamp(220px, 27vw, 435px);
+  --about-blank-stat-rail-distance: 520px;
+  left: 50%;
+  width: 1040px;
+  transform: translateX(-50%);
 }
 
 .about-blank-stats-classic
@@ -439,35 +442,6 @@
   > [data-stat-id].about-blank-pointer-sort-dragging {
   opacity: 0.5;
   transform: none;
-}
-
-@media (max-width: 820px) {
-  .about-blank-stats-classic {
-    --about-blank-stat-rail-distance: clamp(150px, 27vw, 215px);
-  }
-
-  .about-blank-stats-classic
-    :is(.about-blank-stats-bubble-left, .about-blank-stats-bubble-right) {
-    width: 122px;
-    min-width: 122px;
-    max-width: 122px;
-  }
-
-  .about-blank-stats-classic .about-blank-stats-bubble-left {
-    padding-right: 34px;
-  }
-
-  .about-blank-stats-classic .about-blank-stats-bubble-right {
-    padding-left: 34px;
-  }
-
-  .about-blank-stats-classic .about-blank-stats-bubble-label {
-    font-size: 9px;
-  }
-
-  .about-blank-stats-classic .about-blank-stats-bubble-value {
-    font-size: 12px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
