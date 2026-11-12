@@ -15,6 +15,10 @@ node_modules
 # Build output
 /dist/
 
+# Local development workspace
+/.tmp/
+/开发积累.md
+
 # Exclude sourcemaps
 *.map
 

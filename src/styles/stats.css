@@ -232,9 +232,9 @@
 
 /* Pixel telemetry rails flanking the central content. */
 .about-blank-stats-classic {
-  --about-blank-stat-rail-distance: 520px;
+  --about-blank-stat-rail-distance: 480px;
   left: 50%;
-  width: 1040px;
+  width: 960px;
   transform: translateX(-50%);
 }
 
