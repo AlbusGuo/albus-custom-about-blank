@@ -7,10 +7,8 @@ import {
   WorkspaceSplit,
 } from "obsidian";
 
-import {
-  type PracticalAction,
-  toPracticalAction,
-} from "src/settings/action-edit";
+import { type Action } from "src/settings/action-basic";
+import { toPracticalAction } from "src/settings/action-edit";
 
 import {
   type AboutBlankSettings,
@@ -130,6 +128,9 @@ export default class AboutBlank extends Plugin {
     Element,
     PointerSortController<HTMLElement | SVGElement>
   >();
+  private readonly shortcutSorts = new Map<HTMLElement, PointerSortController<HTMLElement>>();
+  private readonly shortcutActions = new WeakMap<HTMLElement, Action>();
+  private savingShortcutOrder = false;
 
   // 热力图/统计相关缓存
   private heatmapDataCache: { [key: string]: number } | null = null;
@@ -287,6 +288,8 @@ export default class AboutBlank extends Plugin {
     this.newTabLayoutActionElements.clear();
     this.statSortControllers.forEach((controller) => controller.destroy());
     this.statSortControllers.clear();
+    this.shortcutSorts.forEach((controller) => controller.destroy());
+    this.shortcutSorts.clear();
     this.pixelWordmarkFrames.forEach((frame) => window.cancelAnimationFrame(frame));
     this.pixelWordmarkFrames.clear();
     this.pixelWordmarkEngines.forEach((engine) => engine.destroy());
@@ -1077,6 +1080,8 @@ export default class AboutBlank extends Plugin {
     if (componentStack?.contains(actionListEl) && componentStack.parentElement) {
       componentStack.parentElement.insertBefore(actionListEl, componentStack);
     }
+    this.shortcutSorts.get(actionListEl)?.destroy();
+    this.shortcutSorts.delete(actionListEl);
     actionListEl.classList.remove('about-blank-card-grid');
     Array.from(actionListEl.children).forEach((child) => {
       const actionEl = child as HTMLElement;
@@ -1118,6 +1123,12 @@ export default class AboutBlank extends Plugin {
   };
 
   private pruneDetachedNewTabResources = (): void => {
+    this.shortcutSorts.forEach((controller, list) => {
+      if (!list.isConnected) {
+        controller.destroy();
+        this.shortcutSorts.delete(list);
+      }
+    });
     this.newTabLayoutObservers.forEach((observer, container) => {
       if (container.isConnected) {
         return;
@@ -1415,6 +1426,10 @@ export default class AboutBlank extends Plugin {
           ...Array.from(mutation.addedNodes),
           ...Array.from(mutation.removedNodes),
         ];
+        // A completed shortcut move keeps the same children in the same list.
+        if (targetIsActionList && changedNodes.every((node) =>
+          node.parentElement === target && this.shortcutActions.has(node as HTMLElement)
+        )) continue;
 
         if (
           target?.closest('.empty-state-container.about-blank-managed')
@@ -1493,8 +1508,7 @@ export default class AboutBlank extends Plugin {
 
     this.syncActionListPresentation(emptyView, emptyActionListEl);
 
-    const childElements = Array.from(emptyActionListEl.children) as HTMLElement[];
-    const hasCustomShortcuts = childElements.some((element) => (
+    const cards = Array.from(emptyActionListEl.children).filter((element) => (
       element.classList.contains(CSS_CLASSES.aboutBlankContainer)
     ));
 
@@ -1505,11 +1519,10 @@ export default class AboutBlank extends Plugin {
     this.createEmbeddedSearch(emptyActionListEl, emptyView);
 
     // 3. 添加按钮 (搜索框下方)
-    if (this.shouldRenderCustomShortcuts() && !hasCustomShortcuts) {
-      const practicalActions: PracticalAction[] = this.settings.actions
-        .map((action) => toPracticalAction(this.app, action, this.localHtmlBridge))
-        .filter((action) => action !== undefined);
-      this.addActionButtonsAsCards(emptyActionListEl, practicalActions);
+    if (this.shouldRenderCustomShortcuts() && (!cards.length || !this.shortcutSorts.has(emptyActionListEl))) {
+      // Reattached leaves may still hold callbacks from an earlier plugin instance.
+      cards.forEach(card => card.remove());
+      this.addActionButtonsAsCards(emptyActionListEl);
     }
 
     // 4. 在同一绘制周期渲染热力图和统计项
@@ -1550,22 +1563,28 @@ export default class AboutBlank extends Plugin {
   };
 
   // 卡片网格样式按钮
-  private addActionButtonsAsCards = (actionListEl: HTMLElement, actions: PracticalAction[]): void => {
+  private addActionButtonsAsCards = (actionListEl: HTMLElement): void => {
     // 为 action list 添加卡片网格标记
     actionListEl.classList.add('about-blank-card-grid');
 
-    actions.forEach((action) => {
-      const card = actionListEl.createEl(
-        "div",
-        {
-          cls: `about-blank-card-item ${CSS_CLASSES.visible} ${CSS_CLASSES.aboutBlankContainer}`,
-        },
-        (elem: Element) => {
-          elem.addEventListener("click", () => {
-            void action.callback();
-          });
-        },
-      );
+    this.settings.actions.forEach((entry) => {
+      const action = toPracticalAction(this.app, entry, this.localHtmlBridge);
+      if (!action) return;
+      const card = actionListEl.createEl("div", {
+        cls: `about-blank-card-item ${CSS_CLASSES.visible} ${CSS_CLASSES.aboutBlankContainer}`,
+      });
+      this.shortcutActions.set(card, entry);
+      card.addEventListener("pointerdown", (event) => {
+        if (event.isPrimary && event.button === 0) delete card.dataset.aboutBlankSuppressClick;
+      });
+      card.addEventListener("click", (event) => {
+        if (event.detail && card.dataset.aboutBlankSuppressClick) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        void action.callback();
+      });
 
       card.setAttribute('aria-label', action.name);
       card.removeAttribute('title');
@@ -1578,6 +1597,81 @@ export default class AboutBlank extends Plugin {
         text: action.name,
       });
     });
+    this.bindShortcutSort(actionListEl);
+  };
+
+  private bindShortcutSort = (list: HTMLElement): void => {
+    this.shortcutSorts.get(list)?.destroy();
+    let snapshot: Action[] = [];
+    const indices = new WeakMap<HTMLElement, string>();
+    const controller = new PointerSortController<HTMLElement>({
+      rootEl: list,
+      itemSelector: ".about-blank-card-item",
+      strategy: "shortcuts",
+      scrollEl: list,
+      getItems: () => {
+        if (this.savingShortcutOrder) return [];
+        snapshot = this.settings.actions.slice();
+        const cards = Array.from(list.querySelectorAll<HTMLElement>(":scope > .about-blank-card-item"));
+        let index = 0;
+        for (const card of cards) {
+          const action = this.shortcutActions.get(card);
+          if (!action) return [];
+          index = snapshot.indexOf(action, index);
+          if (index < 0) return [];
+          indices.set(card, String(index++));
+        }
+        return cards;
+      },
+      getId: (card) => indices.get(card)!,
+      onCommit: (order) => { void this.commitShortcutOrder(snapshot, order.map(Number)); },
+    });
+    this.shortcutSorts.set(list, controller);
+  };
+
+  private commitShortcutOrder = async (before: Action[], order: number[]): Promise<void> => {
+    const matches = (items: Action[]) => items.length === this.settings.actions.length
+      && items.every((action, i) => action === this.settings.actions[i]);
+    if (this.savingShortcutOrder || !matches(before)) return;
+    // Incomplete actions aren't rendered. Keep their slots and move the full action objects.
+    const next = before.slice();
+    const slots = order.slice().sort((a, b) => a - b);
+    slots.forEach((slot, index) => { next[slot] = before[order[index]]; });
+    this.savingShortcutOrder = true;
+    try {
+      this.settings.actions = next;
+      this.syncShortcutOrder();
+      await this.saveSettingsSilent();
+    } catch (error) {
+      if (matches(next)) {
+        this.settings.actions = before;
+        this.syncShortcutOrder();
+      }
+      loggerOnError(error, "保存快捷方式顺序失败");
+    } finally {
+      this.savingShortcutOrder = false;
+    }
+  };
+
+  private syncShortcutOrder = (): void => {
+    for (const list of this.shortcutSorts.keys()) {
+      if (!list.isConnected) continue;
+      const cards = new Map<Action, HTMLElement>();
+      list.querySelectorAll<HTMLElement>(":scope > .about-blank-card-item").forEach((card) => {
+        const action = this.shortcutActions.get(card);
+        if (action) cards.set(action, card);
+      });
+      let cursor: Element | null = list.querySelector(":scope > .about-blank-card-item");
+      for (const action of this.settings.actions) {
+        const card = cards.get(action);
+        if (!card) continue;
+        if (cursor !== card) list.insertBefore(card, cursor);
+        cursor = card.nextElementSibling;
+      }
+      const container = list.closest<HTMLElement>(".empty-state-container");
+      if (container) this.scheduleAdaptiveLayout(container);
+    }
+    this.settingTab?.refreshIntegratedIconPreviews();
   };
 
   private renderActionIcon = (iconEl: HTMLElement, iconName: string): void => {
@@ -1601,15 +1695,12 @@ export default class AboutBlank extends Plugin {
   };
 
   private refreshRenderedActionIcons = (): void => {
-    const actions = this.settings.actions
-      .map((action) => toPracticalAction(this.app, action, this.localHtmlBridge))
-      .filter((action) => action !== undefined);
     this.getOpenNewTabContexts().forEach(({ actionListEl }) => {
       const cards = Array.from(
         actionListEl.querySelectorAll<HTMLElement>('.about-blank-card-item'),
       );
-      cards.forEach((card, index) => {
-        const action = actions[index];
+      cards.forEach((card) => {
+        const action = this.shortcutActions.get(card);
         const iconEl = card.querySelector<HTMLElement>('.about-blank-card-icon');
         if (action && iconEl) {
           this.renderActionIcon(iconEl, action.icon);

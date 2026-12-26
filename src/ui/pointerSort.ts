@@ -1,4 +1,6 @@
-export type PointerSortStrategy = "horizontal" | "vertical" | "nearest";
+import { ShortcutLayout } from "./shortcutLayout";
+
+export type PointerSortStrategy = "horizontal" | "vertical" | "nearest" | "shortcuts";
 
 export interface PointerSortOptions<T extends HTMLElement | SVGElement> {
   rootEl: Element;
@@ -28,6 +30,10 @@ interface PointerSortState<T extends HTMLElement | SVGElement> {
   initialScrollTop: number;
   items: T[];
   rects: DOMRect[];
+  shortcuts?: ShortcutLayout;
+  maxScrollLeft: number;
+  maxScrollTop: number;
+  landing?: [number, number];
   touchReady: boolean;
   active: boolean;
 }
@@ -66,7 +72,7 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
   }
 
   private handlePointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || this.state) {
+    if (event.button !== 0 || this.state || (this.options.strategy === "shortcuts" && !event.isPrimary)) {
       return;
     }
 
@@ -92,6 +98,16 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     }
 
     const scrollEl = this.options.scrollEl;
+    const rects = items.map((item) => item.getBoundingClientRect());
+    let shortcuts: ShortcutLayout | undefined;
+    if (this.options.strategy === "shortcuts") {
+      const cards: HTMLElement[] = [];
+      for (const item of items) {
+        if (!("offsetLeft" in item)) return;
+        cards.push(item);
+      }
+      shortcuts = new ShortcutLayout(cards, rects, initialIndex);
+    }
     this.state = {
       pointerId: event.pointerId,
       pointerType: event.pointerType,
@@ -106,20 +122,30 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
       initialScrollLeft: scrollEl?.scrollLeft ?? 0,
       initialScrollTop: scrollEl?.scrollTop ?? 0,
       items,
-      rects: items.map((item) => item.getBoundingClientRect()),
+      rects,
+      shortcuts,
+      maxScrollLeft: scrollEl ? Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth) : 0,
+      maxScrollTop: scrollEl ? Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight) : 0,
       touchReady: event.pointerType !== "touch",
       active: false,
     };
 
-    this.listenerController = new AbortController();
+    const document = sourceEl.ownerDocument;
+    const Controller = document.defaultView?.AbortController ?? AbortController;
+    this.listenerController = new Controller();
     const listenerOptions = {
       signal: this.listenerController.signal,
       passive: false,
     };
-    const document = sourceEl.ownerDocument;
     document.addEventListener("pointermove", this.handlePointerMove, listenerOptions);
-    document.addEventListener("pointerup", this.handlePointerUp, listenerOptions);
+    document.addEventListener("pointerup", this.handlePointerUp, { ...listenerOptions, capture: !!shortcuts });
     document.addEventListener("pointercancel", this.handlePointerCancel, listenerOptions);
+    if (shortcuts) {
+      const cancel = () => this.cancel(false);
+      document.defaultView?.addEventListener("blur", cancel, listenerOptions);
+      document.defaultView?.addEventListener("resize", cancel, listenerOptions);
+      sourceEl.addEventListener("lostpointercapture", this.handlePointerCancel as EventListener, listenerOptions);
+    }
     document.addEventListener("keydown", this.handleKeyDown, {
       signal: this.listenerController.signal,
     });
@@ -140,6 +166,10 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
   private handlePointerMove = (event: PointerEvent): void => {
     const state = this.state;
     if (!state || event.pointerId !== state.pointerId) {
+      return;
+    }
+    if (state.shortcuts && (!event.buttons || !state.sourceEl.isConnected)) {
+      this.cancel(false);
       return;
     }
 
@@ -171,6 +201,10 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     }
     if (this.state.active) {
       event.preventDefault();
+      if (this.state.shortcuts) {
+        this.state.lastClientX = event.clientX;
+        this.state.lastClientY = event.clientY;
+      }
       this.finish();
     } else {
       this.stopTracking();
@@ -196,6 +230,14 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
       return;
     }
     state.active = true;
+    if (state.shortcuts && state.sourceEl.isConnected) {
+      state.sourceEl.dataset.aboutBlankSuppressClick = "true";
+      try {
+        state.sourceEl.setPointerCapture(state.pointerId);
+      } catch {
+        // The document listeners still track the gesture if capture isn't available.
+      }
+    }
     state.sourceEl.classList.add("about-blank-pointer-sort-dragging");
     state.sourceEl.setAttribute("aria-grabbed", "true");
     this.options.rootEl.classList.add("about-blank-pointer-sorting");
@@ -226,6 +268,19 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     const pointerDeltaY = movementAxis === "horizontal"
       ? 0
       : state.lastClientY - state.startClientY;
+    if (state.shortcuts) {
+      const layout = state.shortcuts.move(pointerDeltaX + scrollDeltaX, pointerDeltaY + scrollDeltaY);
+      this.setTranslation(state.sourceEl, layout.offsetX, layout.offsetY);
+      if (state.currentIndex !== layout.index) {
+        state.currentIndex = layout.index;
+        state.landing = layout.offsets[state.initialIndex];
+        state.items.forEach((item, index) => {
+          if (item !== state.sourceEl) this.setTranslation(item, ...layout.offsets[index]);
+        });
+      }
+      if (this.autoScroll()) this.scheduleUpdate();
+      return;
+    }
     const sourceRect = state.rects[state.initialIndex];
     const sourceCenterX = sourceRect.left + (sourceRect.width / 2) + pointerDeltaX;
     const sourceCenterY = sourceRect.top + (sourceRect.height / 2) + pointerDeltaY;
@@ -303,8 +358,14 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     }
     const previousLeft = scrollEl.scrollLeft;
     const previousTop = scrollEl.scrollTop;
-    scrollEl.scrollLeft += horizontalStep;
-    scrollEl.scrollTop += verticalStep;
+    if (state.shortcuts) {
+      const min = this.getView().getComputedStyle(scrollEl).direction === "rtl" ? -state.maxScrollLeft : 0;
+      scrollEl.scrollLeft = Math.max(min, Math.min(min + state.maxScrollLeft, previousLeft + horizontalStep));
+      scrollEl.scrollTop = Math.max(0, Math.min(state.maxScrollTop, previousTop + verticalStep));
+    } else {
+      scrollEl.scrollLeft += horizontalStep;
+      scrollEl.scrollTop += verticalStep;
+    }
     return previousLeft !== scrollEl.scrollLeft || previousTop !== scrollEl.scrollTop;
   }
 
@@ -333,10 +394,10 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     state.sourceEl.classList.add("about-blank-pointer-sort-settling");
     this.setTranslation(
       state.sourceEl,
-      changed ? targetRect.left - sourceRect.left : 0,
-      changed ? targetRect.top - sourceRect.top : 0,
+      changed ? state.landing?.[0] ?? targetRect.left - sourceRect.left : 0,
+      changed ? state.landing?.[1] ?? targetRect.top - sourceRect.top : 0,
     );
-    this.suppressClick(state.sourceEl);
+    if (!state.shortcuts) this.suppressClick(state.sourceEl);
 
     const virtualOrder = [...state.items];
     virtualOrder.splice(state.initialIndex, 1);
@@ -348,7 +409,7 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     this.settleTimer = this.getView().setTimeout(() => {
       this.settleTimer = null;
       this.clearVisualState(state);
-      if (changed) {
+      if (changed && (!state.shortcuts || state.sourceEl.isConnected)) {
         this.options.onCommit(orderedIds, sourceId);
       }
     }, delay);
@@ -382,6 +443,10 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     this.flushUpdateFrame();
     this.listenerController?.abort();
     this.listenerController = null;
+    const state = this.state;
+    if (state?.shortcuts && state.sourceEl.hasPointerCapture(state.pointerId)) {
+      state.sourceEl.releasePointerCapture(state.pointerId);
+    }
     if (clearState) {
       this.state = null;
     }
@@ -401,7 +466,8 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
         "about-blank-pointer-sort-settling",
       );
       item.removeAttribute("aria-grabbed");
-      this.setTranslation(item, 0, 0);
+      if (state.shortcuts) item.style.removeProperty("translate");
+      else this.setTranslation(item, 0, 0);
     });
     this.options.rootEl.classList.remove("about-blank-pointer-sorting");
     if (this.state === state) {
