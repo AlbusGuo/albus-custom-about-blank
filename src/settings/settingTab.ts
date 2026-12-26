@@ -8,12 +8,14 @@ import {
   setTooltip,
 } from "obsidian";
 
+import { type Action, newShortcut, shortcutOf, storedAction } from "./action-basic";
 import {
-  ACTION_KINDS,
-  type Action,
-  isActionComplete,
-  newActionClone,
-} from "src/settings/action-basic";
+  actionSummary,
+  copyShortcut,
+  pasteShortcut,
+  shortcutIssue,
+  type ShortcutItem,
+} from "src/reusable/shortcut-actions";
 
 import {
   ActionEditorModal,
@@ -29,18 +31,13 @@ import {
 
 import {
   type DateStatDefinition,
-  DATE_STAT_TYPES,
-  createDateStat,
   getDateStatTypeLabel,
-  isDateStatComplete,
 } from "src/settings/dateStatTypes";
 
 import {
   countCustomStatFilterConditions,
   CUSTOM_STAT_FILTER_CONJUNCTIONS,
   CUSTOM_STAT_FILTER_FIELDS,
-  createCustomStatDefinition,
-  isCustomStatComplete,
   type CustomStatDefinition,
 } from "src/utils/customStatQuery";
 
@@ -59,10 +56,6 @@ import {
 } from "src/utils/customStatFieldCatalog";
 
 import {
-  getRegisteredCommands,
-} from "src/utils/commandRegistry";
-
-import {
   OptionPicker,
   type OptionPickerItem,
 } from "src/ui/optionPicker";
@@ -78,17 +71,9 @@ export class AboutBlankSettingTab extends PluginSettingTab {
   contentEl!: HTMLElement;
   icon: string = 'app-window';
   private settingsSortController: PointerSortController<HTMLElement> | null = null;
-  private customStatEditorModal: CustomStatEditorModal | null = null;
-  private customStatEditorIndex: number | null = null;
-  private customStatEditorRefreshPending = false;
-  private customStatRowElements = new Map<number, HTMLElement>();
-  private dateStatEditorModal: DateStatEditorModal | null = null;
-  private dateStatEditorIndex: number | null = null;
-  private dateStatEditorRefreshPending = false;
-  private dateStatRowElements = new Map<number, HTMLElement>();
+  private statEditor: CustomStatEditorModal | DateStatEditorModal | null = null;
   private actionEditorModal: ActionEditorModal | null = null;
-  private actionEditorIndex: number | null = null;
-  private actionEditorRefreshPending = false;
+  private shortcutWrites = Promise.resolve();
   private actionRowElements = new Map<number, HTMLElement>();
   private readonly settingsOptionPickers = new Set<OptionPicker>();
   private wordmarkSaveTimer: number | null = null;
@@ -149,6 +134,9 @@ export class AboutBlankSettingTab extends PluginSettingTab {
   };
 
   hide(): void {
+    this.closeEditors();
+    this.settingsSortController?.destroy();
+    this.settingsSortController = null;
     this.destroySettingsOptionPickers();
     this.destroyWordmarkFontControl();
     super.hide();
@@ -163,63 +151,24 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     const scrollEl = contentEl.parentElement;
     const previousScrollTop = scrollEl?.scrollTop ?? 0;
 
-    const activeActionIndex = this.plugin.settings.settingsTab === "shortcuts"
-      ? this.actionEditorIndex
-      : null;
-    const activeCustomStatIndex = this.plugin.settings.settingsTab === "stats"
-      ? this.customStatEditorIndex
-      : null;
-    const activeDateStatIndex = this.plugin.settings.settingsTab === "stats"
-      ? this.dateStatEditorIndex
-      : null;
-    this.closeActionEditor(false);
-    this.closeCustomStatEditor(false);
-    this.closeDateStatEditor(false);
+    if (this.plugin.settings.settingsTab !== "shortcuts") this.actionEditorModal?.close();
+    if (this.plugin.settings.settingsTab !== "stats") this.statEditor?.close();
     this.settingsSortController?.destroy();
     this.settingsSortController = null;
     this.destroySettingsOptionPickers();
     this.destroyWordmarkFontControl();
     contentEl.empty();
     this.actionRowElements.clear();
-    this.customStatRowElements.clear();
-    this.dateStatRowElements.clear();
     this.logoPickerPreviewEl = null;
 
     if (this.plugin.settings.settingsTab === "shortcuts") {
       this.makeSettingsShortcuts(contentEl);
-      if (activeActionIndex !== null && activeActionIndex < this.plugin.settings.actions.length) {
-        this.actionEditorIndex = activeActionIndex;
-        requestAnimationFrame(() => {
-          this.reopenActionEditor();
-        });
-      }
     } else if (this.plugin.settings.settingsTab === "logo") {
-      this.actionEditorIndex = null;
       this.makeSettingsLogo(contentEl);
     } else if (this.plugin.settings.settingsTab === "stats") {
-      this.actionEditorIndex = null;
       this.makeSettingsStats(contentEl);
-      if (activeCustomStatIndex !== null && activeCustomStatIndex < this.plugin.settings.customStats.length) {
-        this.customStatEditorIndex = activeCustomStatIndex;
-        requestAnimationFrame(() => {
-          this.reopenCustomStatEditor();
-        });
-      }
-      if (activeDateStatIndex !== null && activeDateStatIndex < this.plugin.settings.dateStats.length) {
-        this.dateStatEditorIndex = activeDateStatIndex;
-        requestAnimationFrame(() => {
-          this.reopenDateStatEditor();
-        });
-      }
     } else if (this.plugin.settings.settingsTab === "heatmap") {
-      this.actionEditorIndex = null;
-      this.customStatEditorIndex = null;
-      this.dateStatEditorIndex = null;
       this.makeSettingsHeatmap(contentEl);
-    } else {
-      this.actionEditorIndex = null;
-      this.customStatEditorIndex = null;
-      this.dateStatEditorIndex = null;
     }
     this.setupSettingsPointerSort();
     this.restoreSettingsScroll(scrollEl, previousScrollTop);
@@ -241,28 +190,48 @@ export class AboutBlankSettingTab extends PluginSettingTab {
   }
 
   private makeSettingsShortcuts = (containerEl: HTMLElement): void => {
-    this.addSectionHeading(
-      containerEl,
-      "快捷方式",
-      "添加快捷方式",
-      () => {
-        this.openNewActionEditor();
-      },
-    );
-    const actionsGroup = new SettingGroup(containerEl);
+    const options = new SettingGroup(containerEl);
+    options.addSetting((row) => {
+      row.setName("快捷方式组展开方式")
+        .setDesc("设置快捷方式组通过点击或悬停展开")
+        .addDropdown((control) => control
+          .addOption("click", "点击")
+          .addOption("hover", "悬停")
+          .setValue(this.plugin.settings.shortcutGroupTrigger)
+          .onChange(async (value) => {
+            const previous = this.plugin.settings.shortcutGroupTrigger;
+            const next = value === "hover" ? "hover" : "click";
+            this.plugin.settings.shortcutGroupTrigger = next;
+            try {
+              await this.plugin.saveSettingsSilent();
+            } catch (error) {
+              if (this.plugin.settings.shortcutGroupTrigger === next) {
+                this.plugin.settings.shortcutGroupTrigger = previous;
+                control.setValue(previous);
+              }
+              loggerOnError(error, "保存展开方式失败");
+            }
+          }));
+    });
 
-    if (this.plugin.settings.actions.length === 0) {
-      actionsGroup.addSetting((emptySetting) => {
-        emptySetting
-          .setName('还没有添加任何快捷方式')
-          .setDesc('点击标题右侧的加号创建快捷方式');
-      });
-    } else {
-      this.plugin.settings.actions.forEach((action, index) => {
-        this.createActionSetting(actionsGroup, action, index);
+    const onPaste = (item: ShortcutItem) => this.insertShortcut(item);
+    const heading = this.addSectionHeading(containerEl, "快捷方式", "添加快捷方式", () => {
+      this.openActionEditor();
+    });
+    heading
+      .addExtraButton((button) => button.setIcon("folder-plus").setTooltip("添加快捷方式组")
+        .onClick(() => this.openActionEditor(undefined, true)))
+      .addExtraButton((button) => button.setIcon("clipboard-paste").setTooltip("粘贴快捷方式")
+        .onClick(() => pasteShortcut(onPaste, true, containerEl.win)));
+
+    const actions = this.plugin.settings.actions;
+    const list = new SettingGroup(containerEl);
+    if (!actions.length) {
+      list.addSetting((row) => {
+        row.setName("还没有添加任何快捷方式").setDesc("点击标题右侧的图标添加快捷方式、组或粘贴");
       });
     }
-
+    actions.forEach((action, index) => this.createActionSetting(list, action, index));
   };
 
   private addSectionHeading(
@@ -270,8 +239,8 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     title: string,
     label: string,
     onClick: () => void | Promise<void>,
-  ): void {
-    new Setting(containerEl)
+  ): Setting {
+    return new Setting(containerEl)
       .setName(title)
       .setHeading()
       .addExtraButton((button) => button
@@ -792,7 +761,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
         "文件统计",
         "添加文件统计",
         () => {
-          this.openNewCustomStatEditor();
+          this.openCustomStatEditor();
         },
       );
 
@@ -811,14 +780,13 @@ export class AboutBlankSettingTab extends PluginSettingTab {
               .setName(stat.displayName.trim() || `文件统计 ${index + 1}`)
               .setDesc(this.getCustomStatSummary(stat));
             statHeaderSetting.settingEl.addClass('about-blank-stat-setting');
-            this.customStatRowElements.set(index, statHeaderSetting.settingEl);
 
             statHeaderSetting.addExtraButton((button) => {
               button
                 .setIcon("pencil")
                 .setTooltip("编辑")
                 .onClick(() => {
-                  this.openCustomStatEditor(index);
+                  this.openCustomStatEditor(stat);
                 });
             });
 
@@ -826,13 +794,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
               button.setIcon("trash")
                 .setTooltip("删除")
                 .onClick(async () => {
-                  const previousEditorIndex = this.customStatEditorIndex;
                   this.plugin.settings.customStats.splice(index, 1);
-                  if (previousEditorIndex === index) {
-                    this.customStatEditorIndex = null;
-                  } else if (previousEditorIndex !== null && previousEditorIndex > index) {
-                    this.customStatEditorIndex = previousEditorIndex - 1;
-                  }
                   await this.plugin.saveSettings();
                   this.plugin.refreshAllNewTabs();
                   this.renderCurrentTab();
@@ -850,7 +812,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
         "日期统计",
         "添加日期统计",
         () => {
-          this.openNewDateStatEditor();
+          this.openDateStatEditor();
         },
       );
 
@@ -869,14 +831,13 @@ export class AboutBlankSettingTab extends PluginSettingTab {
               .setName(stat.title.trim() || `日期统计 ${index + 1}`)
               .setDesc(this.getDateStatSummary(stat));
             statHeaderSetting.settingEl.addClass('about-blank-stat-setting');
-            this.dateStatRowElements.set(index, statHeaderSetting.settingEl);
 
             statHeaderSetting.addExtraButton((button) => {
               button
                 .setIcon("pencil")
                 .setTooltip("编辑")
                 .onClick(() => {
-                  this.openDateStatEditor(index);
+                  this.openDateStatEditor(stat);
                 });
             });
 
@@ -884,13 +845,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
               button.setIcon("trash")
                 .setTooltip("删除")
                 .onClick(async () => {
-                  const previousEditorIndex = this.dateStatEditorIndex;
                   this.plugin.settings.dateStats.splice(index, 1);
-                  if (previousEditorIndex === index) {
-                    this.dateStatEditorIndex = null;
-                  } else if (previousEditorIndex !== null && previousEditorIndex > index) {
-                    this.dateStatEditorIndex = previousEditorIndex - 1;
-                  }
                   await this.plugin.saveSettings();
                   this.plugin.refreshAllNewTabs();
                   this.renderCurrentTab();
@@ -907,9 +862,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
 
   private getDateStatSummary = (stat: DateStatDefinition): string => {
     const typeLabel = getDateStatTypeLabel(stat.type);
-    const dateLabel = stat.type === DATE_STAT_TYPES.anniversary
-      ? stat.date
-      : stat.date;
+    const dateLabel = stat.date;
     return `${typeLabel} - ${dateLabel || "未设置日期"}`;
   };
 
@@ -923,319 +876,64 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     return [conjunctionText, countText].join(" - ");
   };
 
-  private openNewCustomStatEditor = (): void => {
-    this.closeCustomStatEditor();
-    const draft = createCustomStatDefinition();
-    let savedIndex: number | null = null;
-    this.customStatEditorIndex = null;
-    this.customStatEditorModal = new CustomStatEditorModal(this.app, draft, {
-      onChange: async (nextStat) => {
-        if (!isCustomStatComplete(nextStat)) {
-          return;
-        }
-        if (savedIndex === null) {
-          const nextIndex = this.plugin.settings.customStats.length;
-          this.plugin.settings.customStats.push(nextStat);
-          try {
-            await this.plugin.saveSettingsSilent();
-          } catch (error) {
-            this.plugin.settings.customStats.splice(nextIndex, 1);
-            throw error;
-          }
-          savedIndex = nextIndex;
-          this.customStatEditorIndex = nextIndex;
-        } else {
-          this.plugin.settings.customStats[savedIndex] = nextStat;
-          await this.plugin.saveSettingsSilent();
-        }
-        this.customStatEditorRefreshPending = true;
-      },
-      onClose: (finalStat) => {
-        this.customStatEditorModal = null;
-        this.customStatEditorIndex = null;
-        if (!isCustomStatComplete(finalStat)) {
-          new Notice(this.getCustomStatValidationNotice(
-            finalStat,
-            savedIndex === null,
-          ));
-        }
-        this.flushCustomStatEditorRefresh();
-        this.renderCurrentTab();
-      },
+  private openCustomStatEditor(stat?: CustomStatDefinition): void {
+    if (this.statEditor) return;
+    this.statEditor = new CustomStatEditorModal(this.app, stat, {
+      onSubmit: next => this.saveStat(
+        () => this.plugin.settings.customStats,
+        next,
+        stat, item => item.filters,
+      ),
+      onClose: () => { this.statEditor = null; },
     });
-    this.customStatEditorModal.open();
-  };
-
-  private openCustomStatEditor = (index: number): void => {
-    const stat = this.plugin.settings.customStats[index];
-    const rowEl = this.customStatRowElements.get(index);
-    if (!stat || !rowEl) {
-      return;
-    }
-
-    if (this.customStatEditorIndex === index && this.customStatEditorModal) {
-      this.closeCustomStatEditor();
-      return;
-    }
-
-    this.closeCustomStatEditor(false);
-    this.customStatEditorIndex = index;
-    this.customStatEditorModal = new CustomStatEditorModal(this.app, stat, {
-      onChange: async (nextStat: CustomStatDefinition) => {
-        if (
-          !this.plugin.settings.customStats[index]
-          || !isCustomStatComplete(nextStat)
-        ) {
-          return;
-        }
-        this.plugin.settings.customStats[index] = nextStat;
-        this.customStatEditorRefreshPending = true;
-        await this.plugin.saveSettingsSilent();
-        this.updateCustomStatRow(index);
-      },
-      onClose: (finalStat) => {
-        this.customStatEditorModal = null;
-        this.customStatEditorIndex = null;
-        if (!isCustomStatComplete(finalStat)) {
-          new Notice(this.getCustomStatValidationNotice(finalStat, false));
-        }
-        this.flushCustomStatEditorRefresh();
-      },
-    });
-    this.customStatEditorModal.open();
-  };
-
-  private reopenCustomStatEditor = (): void => {
-    if (this.customStatEditorIndex === null) {
-      return;
-    }
-    if (!this.customStatRowElements.has(this.customStatEditorIndex)) {
-      this.customStatEditorIndex = null;
-      return;
-    }
-    this.openCustomStatEditor(this.customStatEditorIndex);
-  };
-
-  private closeCustomStatEditor = (clearIndex: boolean = true): void => {
-    const modal = this.customStatEditorModal;
-    this.customStatEditorModal = null;
-    if (clearIndex) {
-      this.customStatEditorIndex = null;
-    }
-    modal?.close();
-  };
-
-  private flushCustomStatEditorRefresh = (): void => {
-    if (!this.customStatEditorRefreshPending) {
-      return;
-    }
-    this.customStatEditorRefreshPending = false;
-    this.plugin.refreshAllNewTabs();
-  };
-
-  private getCustomStatValidationNotice(
-    stat: CustomStatDefinition,
-    isNew: boolean,
-  ): string {
-    const missing: string[] = [];
-    if (!stat.displayName.trim()) {
-      missing.push("填写名称");
-    }
-    if (!isCustomStatComplete({ ...stat, displayName: "valid" })) {
-      missing.push("至少添加一条完整筛选条件");
-    }
-    const result = isNew ? "文件统计未创建" : "文件统计修改未保存";
-    const fallback = isNew ? "" : ". 已保留上次有效设置";
-    return `${result}: 请${missing.join(", 并")}${fallback}`;
+    this.statEditor.open();
   }
 
-  private updateCustomStatRow = (index: number): void => {
-    const rowEl = this.customStatRowElements.get(index);
-    const stat = this.plugin.settings.customStats[index];
-    if (!rowEl || !stat) {
-      return;
-    }
-
-    const nameEl = rowEl.querySelector('.setting-item-name');
-    if (nameEl) {
-      nameEl.setText(stat.displayName.trim() || `文件统计 ${index + 1}`);
-    }
-
-    const summary = this.getCustomStatSummary(stat);
-    const descEl = rowEl.querySelector('.setting-item-description');
-    if (summary) {
-      if (descEl instanceof HTMLElement) {
-        descEl.setText(summary);
-      } else {
-        rowEl.querySelector('.setting-item-info')?.createDiv({
-          cls: 'setting-item-description',
-          text: summary,
-        });
-      }
-      return;
-    }
-
-    descEl?.remove();
-  };
-
-  // ===========================================================================
-  //                              日期统计编辑器
-  // ===========================================================================
-
-  private openNewDateStatEditor = (): void => {
-    this.closeDateStatEditor();
-    const draft = createDateStat();
-    let savedIndex: number | null = null;
-    this.dateStatEditorIndex = null;
-    this.dateStatEditorModal = new DateStatEditorModal(this.app, draft, {
-      onChange: async (nextStat) => {
-        if (!isDateStatComplete(nextStat)) {
-          return;
-        }
-        if (savedIndex === null) {
-          const nextIndex = this.plugin.settings.dateStats.length;
-          this.plugin.settings.dateStats.push(nextStat);
-          try {
-            await this.plugin.saveSettingsSilent();
-          } catch (error) {
-            this.plugin.settings.dateStats.splice(nextIndex, 1);
-            throw error;
-          }
-          savedIndex = nextIndex;
-          this.dateStatEditorIndex = nextIndex;
-        } else {
-          this.plugin.settings.dateStats[savedIndex] = nextStat;
-          await this.plugin.saveSettingsSilent();
-        }
-        this.dateStatEditorRefreshPending = true;
-      },
-      onClose: (finalStat) => {
-        this.dateStatEditorModal = null;
-        this.dateStatEditorIndex = null;
-        if (!isDateStatComplete(finalStat)) {
-          new Notice(this.getDateStatValidationNotice(
-            finalStat,
-            savedIndex === null,
-          ));
-        }
-        this.flushDateStatEditorRefresh();
-        this.renderCurrentTab();
-      },
+  private openDateStatEditor(stat?: DateStatDefinition): void {
+    if (this.statEditor) return;
+    this.statEditor = new DateStatEditorModal(this.app, stat, {
+      onSubmit: next => this.saveStat(
+        () => this.plugin.settings.dateStats,
+        next,
+        stat, item => item,
+      ),
+      onClose: () => { this.statEditor = null; },
     });
-    this.dateStatEditorModal.open();
-  };
-
-  private openDateStatEditor = (index: number): void => {
-    const stat = this.plugin.settings.dateStats[index];
-    const rowEl = this.dateStatRowElements.get(index);
-    if (!stat || !rowEl) {
-      return;
-    }
-
-    if (this.dateStatEditorIndex === index && this.dateStatEditorModal) {
-      this.closeDateStatEditor();
-      return;
-    }
-
-    this.closeDateStatEditor(false);
-    this.dateStatEditorIndex = index;
-    this.dateStatEditorModal = new DateStatEditorModal(this.app, stat, {
-      onChange: async (nextStat: DateStatDefinition) => {
-        if (
-          !this.plugin.settings.dateStats[index]
-          || !isDateStatComplete(nextStat)
-        ) {
-          return;
-        }
-        this.plugin.settings.dateStats[index] = nextStat;
-        this.dateStatEditorRefreshPending = true;
-        await this.plugin.saveSettingsSilent();
-        this.updateDateStatRow(index);
-      },
-      onClose: (finalStat) => {
-        this.dateStatEditorModal = null;
-        this.dateStatEditorIndex = null;
-        if (!isDateStatComplete(finalStat)) {
-          new Notice(this.getDateStatValidationNotice(finalStat, false));
-        }
-        this.flushDateStatEditorRefresh();
-      },
-    });
-    this.dateStatEditorModal.open();
-  };
-
-  private reopenDateStatEditor = (): void => {
-    if (this.dateStatEditorIndex === null) {
-      return;
-    }
-    if (!this.dateStatRowElements.has(this.dateStatEditorIndex)) {
-      this.dateStatEditorIndex = null;
-      return;
-    }
-    this.openDateStatEditor(this.dateStatEditorIndex);
-  };
-
-  private closeDateStatEditor = (clearIndex: boolean = true): void => {
-    const modal = this.dateStatEditorModal;
-    this.dateStatEditorModal = null;
-    if (clearIndex) {
-      this.dateStatEditorIndex = null;
-    }
-    modal?.close();
-  };
-
-  private flushDateStatEditorRefresh = (): void => {
-    if (!this.dateStatEditorRefreshPending) {
-      return;
-    }
-    this.dateStatEditorRefreshPending = false;
-    this.plugin.refreshAllNewTabs();
-  };
-
-  private getDateStatValidationNotice(
-    stat: DateStatDefinition,
-    isNew: boolean,
-  ): string {
-    const missing: string[] = [];
-    if (!stat.title.trim()) {
-      missing.push("填写名称");
-    }
-    if (!isDateStatComplete({ ...stat, title: "valid" })) {
-      missing.push("填写有效目标日期");
-    }
-    const result = isNew ? "日期统计未创建" : "日期统计修改未保存";
-    const fallback = isNew ? "" : ". 已保留上次有效设置";
-    return `${result}: 请${missing.join(", 并")}${fallback}`;
+    this.statEditor.open();
   }
 
-  private updateDateStatRow = (index: number): void => {
-    const rowEl = this.dateStatRowElements.get(index);
-    const stat = this.plugin.settings.dateStats[index];
-    if (!rowEl || !stat) {
-      return;
-    }
-
-    const nameEl = rowEl.querySelector('.setting-item-name');
-    if (nameEl) {
-      nameEl.setText(stat.title.trim() || `日期统计 ${index + 1}`);
-    }
-
-    const summary = this.getDateStatSummary(stat);
-    const descEl = rowEl.querySelector('.setting-item-description');
-    if (summary) {
-      if (descEl instanceof HTMLElement) {
-        descEl.setText(summary);
-      } else {
-        rowEl.querySelector('.setting-item-info')?.createDiv({
-          cls: 'setting-item-description',
-          text: summary,
-        });
+  private async saveStat<T>(
+    read: () => T[],
+    next: T,
+    original: T | undefined,
+    identity: (item: T) => object,
+  ): Promise<void> {
+    const items = read();
+    // Normalization keeps date entries and filter trees, but rebuilds file stat wrappers.
+    const index = original === undefined
+      ? items.length : items.findIndex(item => identity(item) === identity(original));
+    if (index < 0) throw new Error("统计项目已变化");
+    const previous = items[index];
+    items[index] = next;
+    try {
+      await this.plugin.saveSettingsSilent();
+    } catch (error) {
+      const current = read();
+      const position = current.findIndex(item => identity(item) === identity(next));
+      if (position >= 0) {
+        if (original === undefined) current.splice(position, 1);
+        else current[position] = previous;
       }
-      return;
+      throw error;
     }
-
-    descEl?.remove();
-  };
+    if (!this.statEditor) return;
+    try {
+      this.plugin.refreshAllNewTabs();
+      if (this.contentEl?.isConnected) this.renderCurrentTab();
+    } catch (error) {
+      loggerOnError(error, "统计项目已保存 界面刷新失败");
+    }
+  }
 
   // ===========================================================================
 
@@ -1246,33 +944,29 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     actionsGroup.addSetting((setting) => {
       setting.settingEl.addClass('about-blank-action-setting');
       setting.settingEl.dataset.index = index.toString();
-      setting.setName(action.name.trim() || `快捷方式 ${index + 1}`);
       setting.setDesc(this.getActionSummary(action));
       this.actionRowElements.set(index, setting.settingEl);
       this.decorateActionName(setting, action);
 
+      const edit = () => this.openActionEditor(this.plugin.settings.actions[index]);
+      const remove = (entry: Action) => this.changeShortcuts((items) => {
+        const position = items.indexOf(entry);
+        if (position >= 0) items.splice(position, 1);
+      });
+      const label = action.content.kind === "group" ? "快捷方式组" : "快捷方式";
       setting.addExtraButton((button) => button
-        .setIcon('pencil')
-        .setTooltip('编辑快捷方式')
+        .setIcon("pencil").setTooltip("编辑" + label).onClick(edit));
+      setting.addExtraButton((button) => button
+        .setIcon("copy").setTooltip("复制" + label)
         .onClick(() => {
-          this.openActionEditor(index);
+          const entry = this.plugin.settings.actions[index];
+          if (entry) return copyShortcut(shortcutOf(entry), setting.settingEl.win);
         }));
-
       setting.addExtraButton((button) => button
-        .setIcon('trash')
-        .setTooltip('删除快捷方式')
-        .onClick(async () => {
-          const previousEditorIndex = this.actionEditorIndex;
-          this.plugin.settings.actions.splice(index, 1);
-          if (previousEditorIndex === index) {
-            this.actionEditorIndex = null;
-          } else if (previousEditorIndex !== null && previousEditorIndex > index) {
-            this.actionEditorIndex = previousEditorIndex - 1;
-          }
-          await this.plugin.saveSettings();
-          this.plugin.refreshAllNewTabs();
-          this.renderCurrentTab();
-        }));
+        .setIcon("trash").setTooltip("删除" + label)
+        .onClick(() => remove(this.plugin.settings.actions[index]).catch((error: unknown) => {
+          loggerOnError(error, "删除快捷方式失败");
+        })));
 
       this.makeSettingSortable(setting, "actions", index);
     });
@@ -1314,153 +1008,89 @@ export class AboutBlankSettingTab extends PluginSettingTab {
   }
 
   private getActionSummary(action: Action): string {
-    if (action.content.kind === ACTION_KINDS.command) {
-      const content = action.content;
-      const registeredName = getRegisteredCommands(this.app)
-        .find((command) => command.id === content.commandId)
-        ?.name;
-      const target = registeredName
-        || content.commandName
-        || (content.commandId ? '命令不可用' : '未设置命令');
-      return `命令 - ${target}`;
-    }
-    if (action.content.kind === ACTION_KINDS.file) {
-      return `文件 - ${action.content.filePath || '未设置文件'}`;
-    }
-    return `网页 - ${action.content.url || '未设置网址'}`;
+    const item = shortcutOf(action);
+    return item.kind === "group"
+      ? `快捷方式组 - ${item.items.length} 项`
+      : actionSummary(this.app, item.action);
   }
 
-  private openNewActionEditor(): void {
-    this.closeActionEditor();
-    const draft = newActionClone();
-    let savedIndex: number | null = null;
-    this.actionEditorIndex = null;
-    this.actionEditorModal = new ActionEditorModal(this.app, draft, {
-      customIconsIntegration: this.plugin.customIconsIntegration,
-      onChange: async (nextAction) => {
-        if (!isActionComplete(nextAction)) {
-          return;
-        }
-        if (savedIndex === null) {
-          const nextIndex = this.plugin.settings.actions.length;
-          this.plugin.settings.actions.push(nextAction);
-          try {
-            await this.plugin.saveSettingsSilent();
-          } catch (error) {
-            this.plugin.settings.actions.splice(nextIndex, 1);
-            throw error;
-          }
-          savedIndex = nextIndex;
-          this.actionEditorIndex = nextIndex;
-        } else {
-          this.plugin.settings.actions[savedIndex] = nextAction;
-          await this.plugin.saveSettingsSilent();
-        }
-        this.actionEditorRefreshPending = true;
-      },
-      onClose: (finalAction) => {
-        this.actionEditorModal = null;
-        this.actionEditorIndex = null;
-        if (!isActionComplete(finalAction)) {
-          new Notice(this.getActionValidationNotice(
-            finalAction,
-            savedIndex === null,
-          ));
-        }
-        this.flushActionEditorRefresh();
-        this.renderCurrentTab();
-      },
+  private insertShortcut(item: ShortcutItem): Promise<void> {
+    const issue = shortcutIssue(item);
+    if (issue) {
+      new Notice(issue);
+      return Promise.resolve();
+    }
+    return this.changeShortcuts((actions) => {
+      actions.push(storedAction(item));
     });
-    this.actionEditorModal.open();
   }
 
-  private openActionEditor(index: number): void {
-    const action = this.plugin.settings.actions[index];
-    const rowEl = this.actionRowElements.get(index);
-    if (!action || !rowEl) {
-      return;
-    }
-
-    if (this.actionEditorIndex === index && this.actionEditorModal) {
-      this.closeActionEditor();
-      return;
-    }
-
-    this.closeActionEditor(false);
-    this.actionEditorIndex = index;
-    this.actionEditorModal = new ActionEditorModal(this.app, action, {
-      customIconsIntegration: this.plugin.customIconsIntegration,
-      onChange: async (nextAction) => {
-        if (
-          !this.plugin.settings.actions[index]
-          || !isActionComplete(nextAction)
-        ) {
-          return;
-        }
-        this.plugin.settings.actions[index] = nextAction;
-        this.actionEditorRefreshPending = true;
+  // Serialize mutations, not just disk writes. A failed operation cannot become the
+  // starting point of the next edit. Keep the live search and heatmap intact.
+  private changeShortcuts(
+    change: (items: Action[]) => void,
+  ): Promise<void> {
+    const write = this.shortcutWrites.then(async () => {
+      const before = this.plugin.settings.actions;
+      const next = before.slice();
+      change(next);
+      this.plugin.settings.actions = next;
+      try {
         await this.plugin.saveSettingsSilent();
-        this.updateActionRow(index);
-      },
-      onClose: (finalAction) => {
-        this.actionEditorModal = null;
-        this.actionEditorIndex = null;
-        if (!isActionComplete(finalAction)) {
-          new Notice(this.getActionValidationNotice(finalAction, false));
-        }
-        this.flushActionEditorRefresh();
-      },
+      } catch (error) {
+        if (this.plugin.settings.actions === next) this.plugin.settings.actions = before;
+        throw error;
+      }
+      try {
+        this.refreshShortcuts();
+      } catch (error) {
+        loggerOnError(error, "快捷方式已保存 界面刷新失败");
+      }
     });
-    this.actionEditorModal.open();
+    this.shortcutWrites = write.catch(() => undefined);
+    return write;
   }
 
-  private reopenActionEditor(): void {
-    if (this.actionEditorIndex === null) {
-      return;
+  private refreshShortcuts(): void {
+    this.plugin.refreshShortcutCards();
+    if (this.contentEl?.isConnected && this.plugin.settings.settingsTab === "shortcuts") {
+      this.renderCurrentTab();
     }
-    if (!this.actionRowElements.has(this.actionEditorIndex)) {
-      this.actionEditorIndex = null;
-      return;
-    }
-    this.openActionEditor(this.actionEditorIndex);
   }
 
-  private closeActionEditor(clearIndex: boolean = true): void {
-    const modal = this.actionEditorModal;
-    this.actionEditorModal = null;
-    if (clearIndex) {
-      this.actionEditorIndex = null;
-    }
-    modal?.close();
+  private openActionEditor(original?: Action, group = false): void {
+    if (this.actionEditorModal) return;
+    const initial: ShortcutItem = original ? shortcutOf(original) : group
+      ? { kind: "group", name: "", icon: "folder", items: [] }
+      : newShortcut();
+    const modal = new ActionEditorModal(this.app, initial, {
+      customIconsIntegration: this.plugin.customIconsIntegration,
+      isNew: !original,
+      onSubmit: item => this.changeShortcuts(items => {
+        const index = original ? items.indexOf(original) : items.length;
+        if (index < 0) throw new Error("快捷方式已变化");
+        items[index] = storedAction(item);
+      }),
+      onClose: () => { this.actionEditorModal = null; },
+    });
+    this.actionEditorModal = modal;
+    modal.open();
   }
 
-  private flushActionEditorRefresh(): void {
-    if (!this.actionEditorRefreshPending) {
-      return;
-    }
-    this.actionEditorRefreshPending = false;
-    this.plugin.refreshAllNewTabs();
+  closeEditors(): void {
+    this.actionEditorModal?.destroy();
+    this.statEditor?.destroy();
   }
 
-  private getActionValidationNotice(action: Action, isNew: boolean): string {
-    const missing: string[] = [];
-    if (!action.name.trim()) {
-      missing.push("填写名称");
+  shortcutRenamed(oldPath: string, nextPath: string): void {
+    this.actionEditorModal?.rename(oldPath, nextPath);
+    this.actionRowElements.forEach((_row, index) => this.updateActionRow(index));
+  }
+
+  shortcutOrderChanged(): void {
+    if (this.contentEl?.isConnected && this.plugin.settings.settingsTab === "shortcuts") {
+      this.renderCurrentTab();
     }
-    if (action.content.kind === ACTION_KINDS.command) {
-      if (!action.content.commandId.trim() || !action.content.commandName.trim()) {
-        missing.push("选择命令");
-      }
-    } else if (action.content.kind === ACTION_KINDS.file) {
-      if (!action.content.filePath.trim() || !action.content.fileName.trim()) {
-        missing.push("选择文件");
-      }
-    } else if (!action.content.url.trim()) {
-      missing.push("填写网址");
-    }
-    const result = isNew ? "快捷方式未创建" : "快捷方式修改未保存";
-    const fallback = isNew ? "" : ". 已保留上次有效设置";
-    return `${result}: 请${missing.join(", 并")}${fallback}`;
   }
 
   private updateActionRow(index: number): void {
@@ -1515,6 +1145,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
       return;
     }
 
+    let shortcutSnapshot: Action[] = [];
     this.settingsSortController = new PointerSortController<HTMLElement>({
       rootEl: this.contentEl,
       itemSelector: ".about-blank-pointer-sort-setting",
@@ -1524,6 +1155,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
       scrollEl: this.contentEl.parentElement,
       getItems: (sourceEl) => {
         const group = sourceEl.dataset.sortGroup;
+        if (group === "actions") shortcutSnapshot = this.plugin.settings.actions.slice();
         return Array.from(this.contentEl.querySelectorAll<HTMLElement>(
           `.about-blank-pointer-sort-setting[data-sort-group="${group}"]`,
         ));
@@ -1532,7 +1164,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
         return `${itemEl.dataset.sortGroup}:${itemEl.dataset.sortIndex}`;
       },
       onCommit: (orderedIds, sourceId) => {
-        void this.commitSettingsSort(orderedIds, sourceId).catch((error) => {
+        void this.commitSettingsSort(orderedIds, sourceId, shortcutSnapshot).catch((error) => {
           loggerOnError(error, "保存拖拽顺序失败\n(About Blank)");
         });
       },
@@ -1542,6 +1174,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
   private commitSettingsSort = async (
     orderedIds: string[],
     sourceId: string,
+    snapshot: Action[],
   ): Promise<void> => {
     const group = sourceId.slice(0, sourceId.lastIndexOf(":"));
     const indices = orderedIds.map((id) => Number(id.slice(id.lastIndexOf(":") + 1)));
@@ -1550,18 +1183,21 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     }
 
     if (group === "actions") {
-      const current = [...this.plugin.settings.actions];
-      this.plugin.settings.actions = indices.map((index) => current[index]);
-      this.actionEditorIndex = this.remapEditorIndex(this.actionEditorIndex, indices);
+      await this.changeShortcuts((items) => {
+        if (indices.length !== items.length || new Set(indices).size !== items.length
+          || indices.some((index) => !items[index] || items[index] !== snapshot[index])) {
+          throw new Error("快捷方式已变化");
+        }
+        for (const [position, index] of indices.entries()) items[position] = snapshot[index];
+      });
+      return;
     } else if (group === "custom-stats") {
       const current = [...this.plugin.settings.customStats];
       this.plugin.settings.customStats = indices.map((index) => current[index]);
-      this.customStatEditorIndex = this.remapEditorIndex(this.customStatEditorIndex, indices);
       this.plugin.syncStatDefinitionOrder("custom");
     } else if (group === "date-stats") {
       const current = [...this.plugin.settings.dateStats];
       this.plugin.settings.dateStats = indices.map((index) => current[index]);
-      this.dateStatEditorIndex = this.remapEditorIndex(this.dateStatEditorIndex, indices);
       this.plugin.syncStatDefinitionOrder("date");
     } else {
       return;
@@ -1570,17 +1206,6 @@ export class AboutBlankSettingTab extends PluginSettingTab {
     await this.plugin.saveSettingsSilent();
     this.plugin.refreshAllNewTabs();
     this.renderCurrentTab();
-  };
-
-  private remapEditorIndex = (
-    editorIndex: number | null,
-    reorderedOriginalIndices: number[],
-  ): number | null => {
-    if (editorIndex === null) {
-      return null;
-    }
-    const nextIndex = reorderedOriginalIndices.indexOf(editorIndex);
-    return nextIndex >= 0 ? nextIndex : null;
   };
 
   private makeSettingsHeatmap = (containerEl: HTMLElement): void => {

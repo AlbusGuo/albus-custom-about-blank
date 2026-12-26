@@ -1,0 +1,9 @@
+{
+  "id": "forms/form-modal",
+  "version": "1.1.1",
+  "hashes": {
+    "component.css": "054777c1b8a39d72f2d36fa17d5e00f57fcbae4bd7b4940d2e59bc2e64c5c73c",
+    "index.ts": "676f752fe175bfa780b14cd7104d808b2db288cc54be59ac003bf35b1627ca26"
+  },
+  "provenance": "按两库的行为和工作区规范独立编写, 只依赖 Obsidian 公开组件. 不含原插件代码、主题或用户数据."
+}

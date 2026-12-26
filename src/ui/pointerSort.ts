@@ -10,6 +10,10 @@ export interface PointerSortOptions<T extends HTMLElement | SVGElement> {
   movementAxis?: "both" | "horizontal" | "vertical";
   getItems: (sourceEl: T) => T[];
   getId: (itemEl: T) => string;
+  onStart?: () => void;
+  /** Mount off-page items only after the gesture is a drag, not on an ordinary click. */
+  expandItems?: () => T[];
+  onSettled?: () => void;
   onCommit: (orderedIds: string[], sourceId: string) => void;
   scrollEl?: HTMLElement | null;
   toLocalDelta?: (itemEl: T, deltaX: number, deltaY: number) => [number, number];
@@ -52,13 +56,14 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
   private touchTimer: number | null = null;
   private updateFrame: number | null = null;
   private settleTimer: number | null = null;
+  private pendingDrop?: () => void;
 
   constructor(options: PointerSortOptions<T>) {
     this.options = options;
     options.rootEl.addEventListener("pointerdown", this.handlePointerDown as EventListener);
   }
 
-  destroy(): void {
+  destroy(commitDropped = false): void {
     this.options.rootEl.removeEventListener("pointerdown", this.handlePointerDown as EventListener);
     if (this.settleTimer !== null) {
       this.getView().clearTimeout(this.settleTimer);
@@ -69,6 +74,9 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     if (state) {
       this.clearVisualState(state);
     }
+    const commit = this.pendingDrop;
+    this.pendingDrop = undefined;
+    if (commitDropped) commit?.();
   }
 
   private handlePointerDown = (event: PointerEvent): void => {
@@ -92,22 +100,9 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     }
 
     const items = this.options.getItems(sourceEl);
-    const initialIndex = items.indexOf(sourceEl);
-    if (initialIndex < 0 || items.length < 2) {
-      return;
-    }
-
-    const scrollEl = this.options.scrollEl;
-    const rects = items.map((item) => item.getBoundingClientRect());
-    let shortcuts: ShortcutLayout | undefined;
-    if (this.options.strategy === "shortcuts") {
-      const cards: HTMLElement[] = [];
-      for (const item of items) {
-        if (!("offsetLeft" in item)) return;
-        cards.push(item);
-      }
-      shortcuts = new ShortcutLayout(cards, rects, initialIndex);
-    }
+    if (items.length < 2 && !this.options.expandItems) return;
+    const geometry = this.measure(sourceEl, items);
+    if (!geometry) return;
     this.state = {
       pointerId: event.pointerId,
       pointerType: event.pointerType,
@@ -117,15 +112,7 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
       startClientY: event.clientY,
       lastClientX: event.clientX,
       lastClientY: event.clientY,
-      initialIndex,
-      currentIndex: initialIndex,
-      initialScrollLeft: scrollEl?.scrollLeft ?? 0,
-      initialScrollTop: scrollEl?.scrollTop ?? 0,
-      items,
-      rects,
-      shortcuts,
-      maxScrollLeft: scrollEl ? Math.max(0, scrollEl.scrollWidth - scrollEl.clientWidth) : 0,
-      maxScrollTop: scrollEl ? Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight) : 0,
+      ...geometry,
       touchReady: event.pointerType !== "touch",
       active: false,
     };
@@ -138,9 +125,9 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
       passive: false,
     };
     document.addEventListener("pointermove", this.handlePointerMove, listenerOptions);
-    document.addEventListener("pointerup", this.handlePointerUp, { ...listenerOptions, capture: !!shortcuts });
+    document.addEventListener("pointerup", this.handlePointerUp, { ...listenerOptions, capture: !!geometry.shortcuts });
     document.addEventListener("pointercancel", this.handlePointerCancel, listenerOptions);
-    if (shortcuts) {
+    if (geometry.shortcuts) {
       const cancel = () => this.cancel(false);
       document.defaultView?.addEventListener("blur", cancel, listenerOptions);
       document.defaultView?.addEventListener("resize", cancel, listenerOptions);
@@ -162,6 +149,29 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
       }, TOUCH_ACTIVATION_DELAY);
     }
   };
+
+  private measure(sourceEl: T, items: T[]) {
+    const initialIndex = items.indexOf(sourceEl);
+    if (initialIndex < 0) return null;
+    const rects = items.map(item => item.getBoundingClientRect());
+    const scroll = this.options.scrollEl;
+    let shortcuts: ShortcutLayout | undefined;
+    if (this.options.strategy === "shortcuts") {
+      const cards: HTMLElement[] = [];
+      for (const item of items) {
+        if (!("offsetLeft" in item)) return null;
+        cards.push(item);
+      }
+      shortcuts = new ShortcutLayout(cards, rects, initialIndex);
+    }
+    return {
+      initialIndex, currentIndex: initialIndex, items, rects, shortcuts,
+      initialScrollLeft: scroll?.scrollLeft ?? 0,
+      initialScrollTop: scroll?.scrollTop ?? 0,
+      maxScrollLeft: scroll ? Math.max(0, scroll.scrollWidth - scroll.clientWidth) : 0,
+      maxScrollTop: scroll ? Math.max(0, scroll.scrollHeight - scroll.clientHeight) : 0,
+    };
+  }
 
   private handlePointerMove = (event: PointerEvent): void => {
     const state = this.state;
@@ -229,7 +239,17 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     if (!state || state.active) {
       return;
     }
+    if (this.options.expandItems) {
+      const expanded = this.options.expandItems();
+      const geometry = this.measure(state.sourceEl, expanded);
+      if (!geometry) {
+        this.stopTracking();
+        return;
+      }
+      Object.assign(state, geometry);
+    }
     state.active = true;
+    this.options.onStart?.();
     if (state.shortcuts && state.sourceEl.isConnected) {
       state.sourceEl.dataset.aboutBlankSuppressClick = "true";
       try {
@@ -406,12 +426,14 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     const sourceId = state.sourceId;
     const delay = this.prefersReducedMotion(state.sourceEl) ? 0 : SETTLE_DURATION;
     this.stopTracking(false);
+    if (changed) this.pendingDrop = () => this.options.onCommit(orderedIds, sourceId);
     this.settleTimer = this.getView().setTimeout(() => {
       this.settleTimer = null;
+      const commit = this.pendingDrop;
+      this.pendingDrop = undefined;
       this.clearVisualState(state);
-      if (changed && (!state.shortcuts || state.sourceEl.isConnected)) {
-        this.options.onCommit(orderedIds, sourceId);
-      }
+      if (!state.shortcuts || state.sourceEl.isConnected) commit?.();
+      this.options.onSettled?.();
     }, delay);
   }
 
@@ -432,6 +454,7 @@ export class PointerSortController<T extends HTMLElement | SVGElement> {
     this.settleTimer = this.getView().setTimeout(() => {
       this.settleTimer = null;
       this.clearVisualState(state);
+      if (state.active) this.options.onSettled?.();
     }, delay);
   }
 

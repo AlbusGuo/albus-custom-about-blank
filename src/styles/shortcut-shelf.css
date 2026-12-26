@@ -1,0 +1,124 @@
+/* The shelf is mounted in the owning document, outside the homepage layout. */
+.about-blank-shortcut-shelf {
+  position: fixed;
+  z-index: var(--layer-menu, 65);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 8px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l, 12px);
+  box-shadow: var(--shadow-s);
+  transform-origin: var(--cab-shelf-pointer) 0;
+  animation: cab-shelf-open 240ms cubic-bezier(.2, .78, .18, 1) backwards;
+  -webkit-app-region: no-drag;
+  user-select: none;
+}
+
+.about-blank-shortcut-shelf::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: calc(var(--cab-shelf-pointer) - 1px);
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border: inherit;
+  border-width: 1px 0 0 1px;
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+}
+
+.about-blank-shortcut-shelf.is-above {
+  transform-origin: var(--cab-shelf-pointer) 100%;
+}
+
+.about-blank-shortcut-shelf.is-above::before {
+  top: auto;
+  bottom: -6px;
+  transform: translateX(-50%) rotate(225deg);
+}
+
+.about-blank-shelf-items {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--cab-shelf-columns), minmax(0, 1fr));
+  align-items: start;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+
+/* Only reset native button chrome. Icon, label, hover and spacing come from action-cards.css. */
+.about-blank-shelf-items > button.about-blank-card-item {
+  box-sizing: border-box;
+  min-width: 0;
+  height: auto;
+  border: 0;
+  box-shadow: none;
+  white-space: normal;
+  font-family: inherit;
+  font-weight: inherit;
+  text-align: center;
+  background: transparent;
+  touch-action: none;
+  -webkit-user-drag: none;
+}
+
+.about-blank-shelf-items.about-blank-pointer-sorting {
+  scrollbar-width: none;
+}
+
+.about-blank-shelf-items.about-blank-pointer-sorting + .about-blank-shelf-pager {
+  visibility: hidden;
+}
+
+.about-blank-shelf-items > button.about-blank-card-item:is(:hover, :focus-visible) {
+  background: var(--background-modifier-hover);
+}
+
+.about-blank-shelf-items > button.about-blank-card-item:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: -2px;
+}
+
+.about-blank-shelf-items .about-blank-card-label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.about-blank-shelf-pager {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  --icon-size: var(--icon-s);
+}
+
+.about-blank-shortcut-shelf.is-leaving {
+  pointer-events: none;
+  animation: cab-shelf-close 130ms ease-in forwards;
+}
+
+@keyframes cab-shelf-open {
+  from { opacity: 0; transform: scale(.42, .2); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes cab-shelf-close {
+  to { opacity: 0; transform: scale(.82, .55); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .about-blank-shortcut-shelf,
+  .about-blank-shortcut-shelf.is-leaving {
+    animation: none;
+  }
+}

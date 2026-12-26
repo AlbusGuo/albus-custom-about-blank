@@ -202,75 +202,92 @@
   flex: 0 0 auto;
 }
 
-.about-blank-action-editor-modal-shell,
-.about-blank-stat-editor-modal-shell,
-.about-blank-date-stat-editor-modal-shell {
-  width: min(660px, calc(100vw - 24px));
-  max-width: min(660px, calc(100vw - 24px));
+.about-blank-group-body {
+  width: 100%;
+  min-width: 0;
 }
 
-.about-blank-action-editor-modal,
-.about-blank-stat-editor-modal,
-.about-blank-date-stat-editor-modal {
-  display: flex;
-  flex-direction: column;
-  padding: 2px;
-  box-sizing: border-box;
+.about-blank-group-item-info {
+  min-width: 0;
 }
 
-.about-blank-action-editor-modal > .setting-item,
-.about-blank-stat-editor-modal > .setting-item,
-.about-blank-date-stat-editor-modal > .setting-item {
+.about-blank-group-item-name {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.about-blank-group-item-description,
+.about-blank-group-empty {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.about-blank-group-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 8px;
   min-height: 48px;
-  padding: 8px 0;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.about-blank-action-editor-modal > .setting-item > .setting-item-info,
-.about-blank-stat-editor-modal > .setting-item > .setting-item-info,
-.about-blank-date-stat-editor-modal > .setting-item > .setting-item-info {
-  flex: 0 0 190px;
-  min-width: 0;
+.about-blank-group-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
 }
 
-.about-blank-action-editor-modal > .setting-item > .setting-item-control,
-.about-blank-stat-editor-modal > .setting-item > .setting-item-control,
-.about-blank-date-stat-editor-modal > .setting-item > .setting-item-control {
-  flex: 1 1 auto;
-  min-width: 0;
+.about-blank-group-item-icon svg {
+  width: 16px;
+  height: 16px;
 }
 
-.about-blank-action-editor-modal
-  > .setting-item
-  > .setting-item-control
-  input[type="text"],
-.about-blank-stat-editor-modal
-  > .setting-item
-  > .setting-item-control
-  input[type="text"],
-.about-blank-date-stat-editor-modal
-  > .setting-item
-  > .setting-item-control
-  input[type="text"],
-.about-blank-date-stat-editor-modal
-  > .setting-item
-  > .setting-item-control
-  input[type="date"] {
-  width: 100%;
-  min-width: 0;
-}
-
-.about-blank-stat-editor-modal {
-  max-height: min(70vh, 620px);
-  overflow-y: auto;
-}
-
-.about-blank-stat-filter-setting {
-  align-items: flex-start;
-}
-
-.about-blank-stat-filter-setting > .setting-item-control {
+.about-blank-group-item-actions,
+.about-blank-group-controls {
   display: flex;
-  width: 100%;
+  align-items: center;
+  gap: 1px;
+}
+
+.about-blank-group-item .about-blank-drag-handle {
+  touch-action: none;
+}
+
+.about-blank-group-empty {
+  padding-block: 10px;
+}
+
+.about-blank-group-controls {
+  gap: 4px;
+}
+
+.about-blank-group-add.clickable-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 1;
+  height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.about-blank-group-add.clickable-icon:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+  cursor: pointer;
 }
 
 .about-blank-filter-editor {
@@ -450,27 +467,6 @@
     min-width: 0;
   }
 
-  .about-blank-action-setting .setting-item-control {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .about-blank-action-setting .setting-item-control > input[type="text"],
-  .about-blank-action-setting .setting-item-control > select,
-  .about-blank-action-setting .setting-item-control > button,
-  .about-blank-action-setting .setting-item-control > .clickable-icon {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .about-blank-action-setting .setting-item-control .toggle-container,
-  .about-blank-action-setting .setting-item-control .mod-toggle {
-    flex: none !important;
-    width: auto !important;
-    min-width: auto !important;
-    max-width: none !important;
-  }
-
 }
 
 @media (max-width: 600px) {
@@ -486,26 +482,6 @@
   .about-blank-settings-content .setting-item-control button {
     width: auto;
     min-width: 80px;
-  }
-
-  .about-blank-action-editor-modal > .setting-item,
-  .about-blank-stat-editor-modal > .setting-item,
-  .about-blank-date-stat-editor-modal > .setting-item {
-    align-items: initial;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .about-blank-action-editor-modal > .setting-item > .setting-item-info,
-  .about-blank-stat-editor-modal > .setting-item > .setting-item-info,
-  .about-blank-date-stat-editor-modal > .setting-item > .setting-item-info {
-    flex-basis: auto;
-  }
-
-  .about-blank-action-editor-modal > .setting-item > .setting-item-control,
-  .about-blank-stat-editor-modal > .setting-item > .setting-item-control,
-  .about-blank-date-stat-editor-modal > .setting-item > .setting-item-control {
-    width: 100%;
   }
 
   .about-blank-filter-item-content {

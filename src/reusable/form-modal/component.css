@@ -1,0 +1,137 @@
+.modal.albus-custom-about-blank-form {
+  --albus-custom-about-blank-form-small-width: 480px;
+  --albus-custom-about-blank-form-medium-width: 660px;
+  --albus-custom-about-blank-form-large-width: 90vw;
+  --albus-custom-about-blank-form-large-limit: 1100px;
+  --albus-custom-about-blank-form-height: 85vh;
+  --albus-custom-about-blank-form-large-height-limit: 1000px;
+  --albus-custom-about-blank-form-available: calc(100vw - 32px);
+  box-sizing: border-box;
+  max-width: var(--albus-custom-about-blank-form-available);
+  max-height: var(--albus-custom-about-blank-form-height);
+  min-height: 0;
+  height: auto;
+  padding: 20px;
+  border-radius: 12px;
+}
+
+.modal.albus-custom-about-blank-form-small {
+  width: var(--albus-custom-about-blank-form-small-width);
+}
+
+.modal.albus-custom-about-blank-form-medium {
+  width: var(--albus-custom-about-blank-form-medium-width);
+}
+
+.modal.albus-custom-about-blank-form-large {
+  width: clamp(var(--albus-custom-about-blank-form-medium-width), var(--albus-custom-about-blank-form-large-width), var(--albus-custom-about-blank-form-large-limit));
+  height: min(var(--albus-custom-about-blank-form-height), var(--albus-custom-about-blank-form-large-height-limit));
+}
+
+.albus-custom-about-blank-form > .modal-header {
+  flex: none;
+  height: auto;
+  margin: 0 0 16px;
+}
+
+.albus-custom-about-blank-form .modal-title {
+  margin: 0;
+  padding: 0;
+  padding-inline-end: 24px;
+  text-align: start;
+  color: var(--text-normal);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.albus-custom-about-blank-form > .albus-custom-about-blank-form-body {
+  container-type: inline-size;
+  min-height: 0;
+  /* Extend the scrollport into the modal padding without moving the rows. */
+  --albus-custom-about-blank-form-focus-space: 4px;
+  margin: 0 calc(-1 * var(--albus-custom-about-blank-form-focus-space));
+  padding-inline: var(--albus-custom-about-blank-form-focus-space);
+  scroll-padding-block: var(--albus-custom-about-blank-form-focus-space);
+  overflow: auto;
+}
+
+.albus-custom-about-blank-form-large > .albus-custom-about-blank-form-body {
+  flex: 1;
+}
+
+.albus-custom-about-blank-form-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+  padding-block: 8px;
+}
+
+/* Wrap only when the label basis and the natural control width no longer fit. */
+.albus-custom-about-blank-form-row:not(.is-expanded) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.albus-custom-about-blank-form-row + .albus-custom-about-blank-form-row {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.albus-custom-about-blank-form-info {
+  flex: 1 1 40%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.albus-custom-about-blank-form-name {
+  color: var(--text-normal);
+  font-size: 14px;
+}
+
+.albus-custom-about-blank-form-description {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.albus-custom-about-blank-form-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+  max-width: 100%;
+}
+
+.albus-custom-about-blank-form-row.is-expanded {
+  align-items: flex-start;
+}
+
+.albus-custom-about-blank-form-row.is-expanded > .albus-custom-about-blank-form-info {
+  flex: 0 0 31%;
+}
+
+.albus-custom-about-blank-form-row.is-expanded > .albus-custom-about-blank-form-control {
+  flex: 1;
+  min-width: 0;
+}
+
+@container (max-width: 500px) {
+  .albus-custom-about-blank-form-row.is-expanded {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .albus-custom-about-blank-form-row.is-expanded > .albus-custom-about-blank-form-info {
+    flex: none;
+  }
+
+  .albus-custom-about-blank-form-row.is-expanded > .albus-custom-about-blank-form-control {
+    flex: none;
+    align-self: stretch;
+  }
+}

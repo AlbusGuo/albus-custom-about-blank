@@ -32,19 +32,16 @@ import {
   type OptionPickerItem,
 } from "src/ui/optionPicker";
 
-interface CustomStatQueryEditorOptions {
-  onChange: () => void;
-}
-
 export class CustomStatQueryEditor {
   private readonly catalog: CustomStatFieldCatalog;
   private containerEl: HTMLElement | null = null;
+  private readonly suggesters: ValueSuggester[] = [];
   private readonly optionPickers = new Set<OptionPicker>();
 
   constructor(
     private readonly app: App,
     private readonly root: CustomStatFilterGroup,
-    private readonly options: CustomStatQueryEditorOptions,
+    private readonly scrollEl: HTMLElement,
   ) {
     this.catalog = new CustomStatFieldCatalog(app);
   }
@@ -55,7 +52,7 @@ export class CustomStatQueryEditor {
   }
 
   destroy(): void {
-    this.destroyOptionPickers();
+    this.destroyControls();
     this.containerEl = null;
   }
 
@@ -63,11 +60,8 @@ export class CustomStatQueryEditor {
     if (!this.containerEl) {
       return;
     }
-    const scrollEl = this.containerEl.closest<HTMLElement>(
-      ".about-blank-stat-editor-modal",
-    );
-    const previousScrollTop = scrollEl?.scrollTop ?? 0;
-    this.destroyOptionPickers();
+    const previousScrollTop = this.scrollEl.scrollTop;
+    this.destroyControls();
     this.containerEl.empty();
     this.containerEl.addClass(
       "about-blank-filter-editor",
@@ -85,20 +79,15 @@ export class CustomStatQueryEditor {
         emptyEl.createDiv({ cls: "about-blank-filter-editor-empty-footer" }),
         this.root,
       );
-      this.restoreScrollPosition(scrollEl, previousScrollTop);
+      this.restoreScrollPosition(previousScrollTop);
       return;
     }
     this.renderGroup(this.root, this.containerEl, true, null);
-    this.restoreScrollPosition(scrollEl, previousScrollTop);
+    this.restoreScrollPosition(previousScrollTop);
   }
 
-  private restoreScrollPosition(
-    scrollEl: HTMLElement | null,
-    scrollTop: number,
-  ): void {
-    if (!scrollEl) {
-      return;
-    }
+  private restoreScrollPosition(scrollTop: number): void {
+    const scrollEl = this.scrollEl;
     scrollEl.scrollTop = scrollTop;
     scrollEl.win.requestAnimationFrame(() => {
       if (scrollEl.isConnected) {
@@ -142,7 +131,6 @@ export class CustomStatQueryEditor {
         : joinSelect.value === CUSTOM_STAT_FILTER_CONJUNCTIONS.not
           ? CUSTOM_STAT_FILTER_CONJUNCTIONS.not
           : CUSTOM_STAT_FILTER_CONJUNCTIONS.and;
-      this.options.onChange();
       this.render();
     });
 
@@ -157,7 +145,6 @@ export class CustomStatQueryEditor {
         "about-blank-filter-group-remove",
         () => {
           this.removeNode(group.id);
-          this.options.onChange();
           this.render();
         },
       );
@@ -226,7 +213,6 @@ export class CustomStatQueryEditor {
           condition.operator = getDefaultOperatorForFieldType(nextFieldType);
           condition.value = "";
         }
-        this.options.onChange();
         this.render();
       },
     );
@@ -248,7 +234,6 @@ export class CustomStatQueryEditor {
         if (isOperatorValueOptional(condition.operator)) {
           condition.value = "";
         }
-        this.options.onChange();
         this.render();
       },
     );
@@ -265,7 +250,6 @@ export class CustomStatQueryEditor {
       "about-blank-filter-condition-remove",
       () => {
         this.removeNode(condition.id);
-        this.options.onChange();
         this.render();
       },
     );
@@ -290,7 +274,6 @@ export class CustomStatQueryEditor {
         condition.value === "false" ? "false" : "true",
         (value) => {
           condition.value = value;
-          this.options.onChange();
         },
       );
       return;
@@ -318,16 +301,15 @@ export class CustomStatQueryEditor {
     valueInput.value = condition.value;
     valueInput.addEventListener("input", () => {
       condition.value = valueInput.value;
-      this.options.onChange();
     });
     const suggestions = this.catalog.getValueSuggestions(condition.field);
     if (suggestions.length > 0 && fieldType !== "date" && fieldType !== "number") {
-      new ValueSuggester(
+      this.suggesters.push(new ValueSuggester(
         this.app,
         valueInput,
         suggestions,
         fieldType === "multi-select",
-      );
+      ));
     }
   }
 
@@ -362,13 +344,11 @@ export class CustomStatQueryEditor {
     this.createTextActionButton(actionsEl, "plus-circle", "添加条件", () => {
       const condition = createCustomStatFilterCondition();
       group.conditions.push(condition);
-      this.options.onChange();
       this.render();
       this.focusConditionField(condition.id);
     });
     this.createTextActionButton(actionsEl, "brackets", "添加条件组", () => {
       group.conditions.push(createCustomStatFilterGroup());
-      this.options.onChange();
       this.render();
     });
   }
@@ -391,7 +371,8 @@ export class CustomStatQueryEditor {
     return picker.triggerEl;
   }
 
-  private destroyOptionPickers(): void {
+  private destroyControls(): void {
+    for (const suggest of this.suggesters.splice(0)) suggest.close();
     this.optionPickers.forEach((picker) => picker.destroy());
     this.optionPickers.clear();
   }

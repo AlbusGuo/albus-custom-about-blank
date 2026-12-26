@@ -79,7 +79,7 @@ export class ShortcutLayout {
       this.offsets.fill([0, 0]);
       return;
     }
-    // Ask flexbox for the true landing positions of unequal cards. offsetLeft/Top
+    // Use the actual flex or grid layout for unequal cards. offsetLeft/Top
     // ignore in-flight translations. Restore order before paint without moving DOM.
     const positions = this.items.map(el => ({ x: el.offsetLeft, y: el.offsetTop, order: el.style.order }));
     const next = this.items.slice();

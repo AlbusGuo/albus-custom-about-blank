@@ -595,14 +595,6 @@ export const isCustomStatFilterGroup = (value: unknown): value is CustomStatFilt
     ));
 };
 
-export const isCustomStatDefinition = (value: unknown): value is CustomStatDefinition => {
-  if (!isRecord(value) || typeof value.displayName !== "string") {
-    return false;
-  }
-  return isCustomStatFilterGroup(value.filters)
-    || (isLegacyCustomStatType(value.type) && typeof value.value === "string");
-};
-
 export const toCustomStatFilterGroup = (
   stat: Partial<CustomStatDefinition>,
 ): CustomStatFilterGroup => {

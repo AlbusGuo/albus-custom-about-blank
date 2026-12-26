@@ -1,3 +1,4 @@
+@import "../reusable/form-modal/component.css";
 @import "./base.css";
 @import "./ui-components.css";
 @import "./settings.css";
@@ -7,5 +8,6 @@
 @import "./stats.css";
 @import "./loading.css";
 @import "./action-cards.css";
+@import "./shortcut-shelf.css";
 @import "./embedded-search.css";
 @import "./preset-layout.css";

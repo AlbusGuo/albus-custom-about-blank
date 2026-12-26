@@ -24,11 +24,13 @@ Custom About Blank enhances Obsidian's empty new tab directly. It brings search,
 
 ### Shortcuts
 
-- Run any Obsidian command.
-- Open a file in the vault.
-- Open web pages or local HTML files through the Obsidian Web Viewer on desktop.
-- Configure names, icons, confirmation prompts, and drag ordering.
-- Command and file targets use suggestions and show readable names instead of internal IDs.
+- Add shortcuts and one-level groups. Choose click or hover above the Shortcuts heading in settings. Members open in a floating row below the group, or above it when space is limited. The home page stays in place. Click a member to run it, or press Esc or click outside to dismiss.
+- Drag a home card or a member inside an open group to reorder it. For groups with several pages, drag near the top or bottom edge to scroll. The group stays on the destination page after the drop. Press Esc during a drag to cancel.
+- Each shortcut or group has a single icon. Search for commands or vault files. Files open in the current tab by default, with options for a new tab or window. File and folder renames update vault targets while the plugin is active.
+- Open HTTP, HTTPS, mailto, and obsidian links. Bare domains use HTTPS.
+- Enter a local file or folder as an absolute path or file URL. For HTML, choose Web Viewer or the system default app. Existing local HTML links keep using Web Viewer.
+- In settings, click Copy on the right of an item, group, or group member. Use Paste in the destination list. Copies shared with Custom Buttons carry the name, a single icon, and action settings. Pasting saves an independent copy without running the action.
+- Choose Add or Save to apply shortcut, group and statistic changes. Cancel or close to discard them. Confirm the group to save member edits, pastes, deletions and reordering. Dragging on the home page still saves immediately.
 
 ### Logo and particle effects
 
@@ -59,7 +61,7 @@ Custom About Blank enhances Obsidian's empty new tab directly. It brings search,
 
 - Obsidian `1.11.4` or newer.
 - Desktop only.
-- Opening local HTML requires the Obsidian Web Viewer core plugin.
+- Enable the Web Viewer core plugin to display local HTML inside Obsidian.
 - Custom Icons is optional. The plugin remains usable without it.
 
 ## Installation
@@ -103,7 +105,7 @@ The selected layout manages every core component as one composition. There is no
 
 - Running multiple plugins that replace the new tab can cause conflicts.
 - The plugin enhances only Obsidian's empty view and does not alter normal Markdown pages.
-- Local HTML is handed to Web Viewer through a temporary loopback bridge and is available on desktop only.
+- Web Viewer uses a temporary loopback address for local HTML and resources in its directory. Open only trusted pages. System opening supports local paths and excludes network shares, programs, scripts, and OS shortcuts.
 - Semantic search and external models are not included. Search continues to use Obsidian's native capability.
 
 ## Development

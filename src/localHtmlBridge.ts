@@ -51,27 +51,24 @@ const MIME_TYPES: Record<string, string> = {
   ".xml": "application/xml; charset=utf-8",
 };
 
-export const isLocalHtmlReference = (value: string): boolean => {
-  const candidate = value.trim();
-  if (/^file:/i.test(candidate)) {
-    return true;
-  }
-  return path.isAbsolute(candidate) && HTML_EXTENSIONS.has(path.extname(candidate).toLowerCase());
-};
-
-const toLocalPath = (value: string): string => {
-  const candidate = value.trim();
+// Validate before any filesystem access, including paths imported from older link actions.
+export const toLocalPath = (value: string): string => {
+  let candidate = value.trim();
   if (/^file:/i.test(candidate)) {
     const fileUrl = new URL(candidate);
-    if (fileUrl.protocol !== "file:") {
-      throw new Error("仅支持本地 file URL");
+    if (!/^file:\//i.test(candidate) || fileUrl.hostname) {
+      throw new Error("仅支持本地文件地址");
     }
-    return fileURLToPath(fileUrl);
+    candidate = fileURLToPath(fileUrl);
   }
-  if (!path.isAbsolute(candidate)) {
-    throw new Error("本地 HTML 必须使用绝对路径");
+  if (!path.isAbsolute(candidate) || /^[\\/]{2}/.test(candidate) || /[\r\n\0]/.test(candidate)) {
+    throw new Error("请使用本机绝对路径");
   }
-  return path.normalize(candidate);
+  const local = path.normalize(candidate);
+  if (path.sep === "\\" && (!/^[A-Za-z]:\\/.test(local) || local.slice(2).includes(":"))) {
+    throw new Error("请使用本机盘符路径");
+  }
+  return local;
 };
 
 const isInsideRoot = (rootPath: string, candidatePath: string): boolean => {
@@ -92,6 +89,8 @@ const sendStatus = (response: ServerResponse, statusCode: number, message: strin
 
 export class LocalHtmlBridge {
   private server: Server | null = null;
+  private starting: Promise<void> | null = null;
+  private closed = false;
   private port: number | null = null;
   private readonly registrations = new Map<string, LocalHtmlRegistration>();
   private readonly tokensByEntryPath = new Map<string, string>();
@@ -102,13 +101,18 @@ export class LocalHtmlBridge {
       throw new Error("仅支持 .html 和 .htm 文件");
     }
 
-    const requestedStat = await fs.stat(requestedPath);
-    if (!requestedStat.isFile()) {
-      throw new Error("本地 HTML 路径不是文件");
+    const entryPath = toLocalPath(await fs.realpath(requestedPath));
+    if (!HTML_EXTENSIONS.has(path.extname(entryPath).toLowerCase()) || !(await fs.stat(entryPath)).isFile()) {
+      throw new Error("本地 HTML 路径无效");
     }
 
-    const entryPath = await fs.realpath(requestedPath);
-    const rootPath = await fs.realpath(path.dirname(entryPath));
+    const rootPath = path.dirname(entryPath);
+    if (this.closed) throw new Error("本地 HTML 服务已关闭");
+    if (!this.server) {
+      this.starting ??= this.startServer().finally(() => { this.starting = null; });
+      await this.starting;
+    }
+    if (this.closed) throw new Error("本地 HTML 服务已关闭");
     let token = this.tokensByEntryPath.get(entryPath);
     if (!token) {
       token = crypto.randomUUID().replace(/-/g, "");
@@ -116,12 +120,12 @@ export class LocalHtmlBridge {
       this.registrations.set(token, { entryPath, rootPath });
     }
 
-    await this.ensureServer();
     const encodedName = encodeURIComponent(path.basename(entryPath));
     return `http://127.0.0.1:${this.port}/${token}/${encodedName}`;
   };
 
   close = (): void => {
+    this.closed = true;
     const server = this.server;
     this.server = null;
     this.port = null;
@@ -130,12 +134,12 @@ export class LocalHtmlBridge {
     server?.close();
   };
 
-  private ensureServer = async (): Promise<void> => {
-    if (this.server && this.port !== null) {
-      return;
-    }
-
+  private startServer = async (): Promise<void> => {
     const server = createServer((request, response) => {
+      if (this.closed || request.headers.host !== `127.0.0.1:${this.port}`) {
+        sendStatus(response, 403, "Forbidden");
+        return;
+      }
       void this.handleRequest(request.url ?? "/", request.method ?? "GET", response);
     });
     await new Promise<void>((resolve, reject) => {
@@ -153,7 +157,7 @@ export class LocalHtmlBridge {
     });
 
     const address = server.address() as AddressInfo | null;
-    if (!address) {
+    if (!address || this.closed) {
       server.close();
       throw new Error("本地 HTML 服务启动失败");
     }
@@ -203,7 +207,7 @@ export class LocalHtmlBridge {
       }
 
       const realCandidatePath = await fs.realpath(candidatePath);
-      if (!isInsideRoot(registration.rootPath, realCandidatePath)) {
+      if (this.closed || !isInsideRoot(registration.rootPath, realCandidatePath)) {
         sendStatus(response, 403, "Forbidden");
         return;
       }
@@ -220,6 +224,7 @@ export class LocalHtmlBridge {
       }
 
       const fileStream = createReadStream(realCandidatePath);
+      response.on("close", () => { fileStream.destroy(); });
       fileStream.on("error", () => {
         if (!response.headersSent) {
           sendStatus(response, 500, "Unable to read file");

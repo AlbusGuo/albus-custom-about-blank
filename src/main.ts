@@ -7,8 +7,11 @@ import {
   WorkspaceSplit,
 } from "obsidian";
 
-import { type Action } from "src/settings/action-basic";
-import { toPracticalAction } from "src/settings/action-edit";
+import { type Action, readActions, renameFiles, shortcutOf } from "src/settings/action-basic";
+import { shortcutIssue, type ShortcutButton } from "src/reusable/shortcut-actions";
+import { createSnapshotWriter } from "src/reusable/snapshot-writer";
+import { ShortcutRuntime } from "src/shortcutRuntime";
+import { ShortcutGroupMenu } from "src/ui/shortcutGroupMenu";
 
 import {
   type AboutBlankSettings,
@@ -60,10 +63,6 @@ import { PixelWordmarkEngine } from "src/ui/pixelWordmarkEngine";
 import {
   CustomIconsIntegration,
 } from "src/integrations/customIconsIntegration";
-
-import {
-  LocalHtmlBridge,
-} from "src/localHtmlBridge";
 
 import {
   formatCssFontFamily,
@@ -118,7 +117,17 @@ const ISOMETRIC_MAX_PILLAR_HEIGHT = 6;
 export default class AboutBlank extends Plugin {
   settings: AboutBlankSettings;
   customIconsIntegration: CustomIconsIntegration;
-  private readonly localHtmlBridge = new LocalHtmlBridge();
+  private readonly settingsWriter = createSnapshotWriter(
+    (settings: AboutBlankSettings) => structuredClone(settings),
+    (value) => this.saveData(value),
+  );
+  private shortcutRuntime?: ShortcutRuntime;
+  private readonly groupMenu = new ShortcutGroupMenu(
+    (item, source) => this.runShortcut(item, source),
+    () => this.settings.shortcutGroupTrigger === "hover",
+    (host, member) => this.renderShortcutFace(host, member),
+    (members, before, next) => this.commitGroupOrder(members, before, next),
+  );
 
   // 性能优化: 类级别的缓存
   private statsCache: StatItem[] | null = null;
@@ -165,7 +174,12 @@ export default class AboutBlank extends Plugin {
   private newTabLayoutActionElements = new Set<HTMLElement>();
   private layoutSwitchInProgress = false;
   private settingsTabRegistrationTimer: number | null = null;
-  private settingTab: { refreshIntegratedIconPreviews: () => void } | null = null;
+  private settingTab: {
+    refreshIntegratedIconPreviews: () => void;
+    shortcutRenamed: (oldPath: string, nextPath: string) => void;
+    shortcutOrderChanged: () => void;
+    closeEditors: () => void;
+  } | null = null;
 
   async onload() {
     try {
@@ -190,7 +204,10 @@ export default class AboutBlank extends Plugin {
         this.app.workspace.on("layout-change", this.addButtonsEventHandler),
       );
       this.registerEvent(
-        this.app.workspace.on("active-leaf-change", this.addButtonsEventHandler),
+        this.app.workspace.on("active-leaf-change", () => {
+          this.groupMenu.clear();
+          this.addButtonsEventHandler();
+        }),
       );
       this.registerEvent(
         this.app.workspace.on("file-open", this.addButtonsEventHandler),
@@ -211,6 +228,17 @@ export default class AboutBlank extends Plugin {
       );
       this.registerEvent(
         this.app.vault.on("create", this.invalidateVaultDerivedCaches),
+      );
+      this.registerEvent(
+        this.app.vault.on("rename", (file, oldPath) => {
+          const changed = renameFiles(this.settings.actions, oldPath, file.path);
+          this.settingTab?.shortcutRenamed(oldPath, file.path);
+          if (changed) {
+            void this.saveSettingsSilent().catch((error) => {
+              loggerOnError(error, "文件已移动, 快捷方式路径保存失败");
+            });
+          }
+        }),
       );
       this.registerEvent(
         this.app.vault.on("modify", (file) => {
@@ -264,6 +292,7 @@ export default class AboutBlank extends Plugin {
   };
 
   onunload() {
+    this.pluginReady = false;
     if (this.settingsTabRegistrationTimer !== null) {
       window.clearTimeout(this.settingsTabRegistrationTimer);
       this.settingsTabRegistrationTimer = null;
@@ -294,7 +323,10 @@ export default class AboutBlank extends Plugin {
     this.pixelWordmarkFrames.clear();
     this.pixelWordmarkEngines.forEach((engine) => engine.destroy());
     this.pixelWordmarkEngines.clear();
-    this.localHtmlBridge.close();
+    this.groupMenu.clear();
+    this.shortcutRuntime?.destroy();
+    this.shortcutRuntime = undefined;
+    this.settingTab?.closeEditors();
     this.customIconsIntegration?.destroy();
     this.settingTab = null;
     // 清理嵌入式搜索视图
@@ -327,11 +359,12 @@ export default class AboutBlank extends Plugin {
 
   loadSettings = async () => {
     this.settings = this.sanitizeSettingsShape(await this.loadData());
+    this.settings.actions = readActions(this.settings.actions);
   };
 
   saveSettings = async () => {
     this.settings = this.sanitizeSettingsShape(this.settings);
-    await this.saveData(this.settings);
+    await this.settingsWriter.save(this.settings);
     // 清除热力图缓存, 确保下次渲染使用最新数据
     this.invalidateHeatmapDerivedCaches();
     await this.syncCustomIcons();
@@ -343,7 +376,7 @@ export default class AboutBlank extends Plugin {
   // 保存设置但不刷新页面
   saveSettingsSilent = async () => {
     this.settings = this.sanitizeSettingsShape(this.settings);
-    await this.saveData(this.settings);
+    await this.settingsWriter.save(this.settings);
     await this.syncCustomIcons();
   };
 
@@ -353,7 +386,9 @@ export default class AboutBlank extends Plugin {
     }
     const iconIds = Array.from(new Set(
       [
-        ...this.settings.actions.map((action) => action.icon.trim()),
+        ...this.settings.actions.flatMap(({ icon, content }) => content.kind === "group"
+          ? [icon.trim(), ...content.items.map((item) => item.icon.trim())]
+          : [icon.trim()]),
         this.settings.logoEnabled ? this.settings.logoIcon.trim() : "",
       ]
         .filter((iconId) => (
@@ -404,6 +439,8 @@ export default class AboutBlank extends Plugin {
       }
     });
 
+    sanitizedSettings.shortcutGroupTrigger = loadedSettingsRecord.shortcutGroupTrigger === "hover" ? "hover" : "click";
+    if (!Array.isArray(sanitizedSettings.actions)) sanitizedSettings.actions = [];
     sanitizedSettings.customStats = normalizeCustomStatDefinitions(loadedSettingsRecord.customStats);
     sanitizedSettings.dateStats = normalizeDateStatDefinitions(loadedSettingsRecord.dateStats);
     sanitizedSettings.dateStatOrder = Array.isArray(loadedSettingsRecord.dateStatOrder)
@@ -1080,6 +1117,7 @@ export default class AboutBlank extends Plugin {
     if (componentStack?.contains(actionListEl) && componentStack.parentElement) {
       componentStack.parentElement.insertBefore(actionListEl, componentStack);
     }
+    this.groupMenu.clear(actionListEl);
     this.shortcutSorts.get(actionListEl)?.destroy();
     this.shortcutSorts.delete(actionListEl);
     actionListEl.classList.remove('about-blank-card-grid');
@@ -1125,6 +1163,7 @@ export default class AboutBlank extends Plugin {
   private pruneDetachedNewTabResources = (): void => {
     this.shortcutSorts.forEach((controller, list) => {
       if (!list.isConnected) {
+        this.groupMenu.clear(list);
         controller.destroy();
         this.shortcutSorts.delete(list);
       }
@@ -1310,6 +1349,7 @@ export default class AboutBlank extends Plugin {
   };
 
   private addButtonsEventHandler = (): void => {
+    this.groupMenu.reposition();
     this.scheduleNewTabReconcile(2);
   };
 
@@ -1562,18 +1602,62 @@ export default class AboutBlank extends Plugin {
     }
   };
 
+  private runShortcut(item: ShortcutButton, card: HTMLElement): void {
+    if (!this.pluginReady || !card.isConnected) return;
+    this.shortcutRuntime ??= new ShortcutRuntime(this.app);
+    void this.shortcutRuntime.run(item.action, card);
+  }
+
+  private async commitGroupOrder(
+    members: ShortcutButton[], before: ShortcutButton[], next: ShortcutButton[],
+  ): Promise<boolean> {
+    const matches = (items: ShortcutButton[]) =>
+      this.settings.actions.some(({ content }) => content.kind === "group" && content.items === members)
+      && members.length === items.length && items.every((item, i) => item === members[i]);
+    if (!matches(before)) return false;
+
+    // The same group array backs all open home pages. Keep its identity and move whole items.
+    members.splice(0, members.length, ...next);
+    try {
+      await this.saveSettingsSilent();
+      return true;
+    } catch (error) {
+      if (matches(next)) members.splice(0, members.length, ...before);
+      loggerOnError(error, "保存组内快捷方式顺序失败");
+      return false;
+    }
+  }
+
+  // Reconcile only the shortcut section. Keep live search, heatmap and wordmark intact.
+  refreshShortcutCards(): void {
+    if (!this.pluginReady) return;
+    this.groupMenu.clear();
+    for (const { actionListEl, emptyView, container } of this.getOpenNewTabContexts()) {
+      this.shortcutSorts.get(actionListEl)?.destroy();
+      this.shortcutSorts.delete(actionListEl);
+      actionListEl.querySelectorAll(":scope > .about-blank-card-item").forEach((card) => card.remove());
+      this.syncActionListPresentation(emptyView, actionListEl);
+      if (this.shouldRenderCustomShortcuts()) this.addActionButtonsAsCards(actionListEl);
+      this.syncComponentStackStructure(container, actionListEl);
+      this.scheduleAdaptiveLayout(container);
+    }
+  }
+
   // 卡片网格样式按钮
   private addActionButtonsAsCards = (actionListEl: HTMLElement): void => {
     // 为 action list 添加卡片网格标记
     actionListEl.classList.add('about-blank-card-grid');
 
     this.settings.actions.forEach((entry) => {
-      const action = toPracticalAction(this.app, entry, this.localHtmlBridge);
-      if (!action) return;
+      const action = shortcutOf(entry);
+      if (shortcutIssue(action)) return;
       const card = actionListEl.createEl("div", {
         cls: `about-blank-card-item ${CSS_CLASSES.visible} ${CSS_CLASSES.aboutBlankContainer}`,
       });
       this.shortcutActions.set(card, entry);
+      if (action.kind === "group") {
+        this.groupMenu.bind(card, action.items);
+      }
       card.addEventListener("pointerdown", (event) => {
         if (event.isPrimary && event.button === 0) delete card.dataset.aboutBlankSuppressClick;
       });
@@ -1583,19 +1667,15 @@ export default class AboutBlank extends Plugin {
           event.stopPropagation();
           return;
         }
-        void action.callback();
+        if (action.kind === "group") {
+          this.groupMenu.open(card, action.items);
+        } else {
+          const latest = shortcutOf(entry);
+          if (latest.kind === "button") this.runShortcut(latest, card);
+        }
       });
 
-      card.setAttribute('aria-label', action.name);
-      card.removeAttribute('title');
-
-      const iconEl = card.createEl("div", { cls: "about-blank-card-icon" });
-      this.renderActionIcon(iconEl, action.icon);
-
-      card.createEl("div", {
-        cls: "about-blank-card-label",
-        text: action.name,
-      });
+      this.renderShortcutFace(card, action);
     });
     this.bindShortcutSort(actionListEl);
   };
@@ -1608,6 +1688,7 @@ export default class AboutBlank extends Plugin {
       rootEl: list,
       itemSelector: ".about-blank-card-item",
       strategy: "shortcuts",
+      onStart: () => this.groupMenu.clear(),
       scrollEl: list,
       getItems: () => {
         if (this.savingShortcutOrder) return [];
@@ -1671,10 +1752,16 @@ export default class AboutBlank extends Plugin {
       const container = list.closest<HTMLElement>(".empty-state-container");
       if (container) this.scheduleAdaptiveLayout(container);
     }
-    this.settingTab?.refreshIntegratedIconPreviews();
+    this.settingTab?.shortcutOrderChanged();
   };
 
-  private renderActionIcon = (iconEl: HTMLElement, iconName: string): void => {
+  private renderShortcutFace(card: HTMLElement, entry: Pick<ShortcutButton, "icon" | "name">): void {
+    const iconEl = card.querySelector<HTMLElement>(".about-blank-card-icon")
+      ?? card.createSpan({ cls: "about-blank-card-icon" });
+    const label = card.querySelector<HTMLElement>(".about-blank-card-label")
+      ?? card.createSpan({ cls: "about-blank-card-label" });
+    if (label.textContent !== entry.name) label.textContent = entry.name;
+    const iconName = entry.icon;
     iconEl.empty();
     if (isFalsyString(iconName)) {
       return;
@@ -1692,19 +1779,17 @@ export default class AboutBlank extends Plugin {
     } catch {
       setIcon(iconEl, "help-circle");
     }
-  };
+  }
 
   private refreshRenderedActionIcons = (): void => {
+    this.groupMenu.refreshIcons();
     this.getOpenNewTabContexts().forEach(({ actionListEl }) => {
       const cards = Array.from(
         actionListEl.querySelectorAll<HTMLElement>('.about-blank-card-item'),
       );
       cards.forEach((card) => {
         const action = this.shortcutActions.get(card);
-        const iconEl = card.querySelector<HTMLElement>('.about-blank-card-icon');
-        if (action && iconEl) {
-          this.renderActionIcon(iconEl, action.icon);
-        }
+        if (action) this.renderShortcutFace(card, action);
       });
     });
   };

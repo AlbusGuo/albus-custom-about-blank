@@ -43,6 +43,7 @@ export interface AboutBlankSettings {
   dateStats: DateStatDefinition[];
   dateStatOrder: string[];
   actions: Action[];
+  shortcutGroupTrigger: "click" | "hover";
   settingsTab: string;
 }
 
@@ -89,6 +90,7 @@ const DEFAULT_SETTINGS: AboutBlankSettings = {
   dateStats: [],
   dateStatOrder: [],
   actions: [],
+  shortcutGroupTrigger: "click",
   settingsTab: "shortcuts",
 };
 
