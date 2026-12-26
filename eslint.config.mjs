@@ -17,6 +17,8 @@ export default tseslint.config(
     ignores: [
       "**/node_modules/**",
       "**/dist/**",
+      ".tmp/**",
+      "ref/**",
       "main.js",
     ],
   },
@@ -27,7 +29,6 @@ export default tseslint.config(
       parserOptions: {
         projectService: true,
         tsconfigRootDir: __dirname,
-        // tsconfigRootDir: import.meta.dirname,
       },
     },
     rules: {

@@ -20,5 +20,5 @@
     "MD049": { "style": "asterisk" }, // emphasis-style
     "MD050": { "style": "asterisk" } // strong-style
   },
-  "ignores": ["**/node_modules/**", "**/dist/**"]
+  "ignores": ["**/node_modules/**", "**/dist/**", ".tmp/**", "ref/**"]
 }
