@@ -386,12 +386,9 @@
 }
 
 .about-blank-stat-platform .about-blank-stats-bubble-label {
-  max-width: 92px;
   margin: 0;
-  overflow: hidden;
   font-size: 16px;
   line-height: 1;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

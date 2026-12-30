@@ -2,6 +2,7 @@
 @import "./base.css";
 @import "./ui-components.css";
 @import "./settings.css";
+@import "../reusable/date-time-picker/component.css";
 @import "./logo.css";
 @import "./heatmap.css";
 @import "./file-list-modal.css";

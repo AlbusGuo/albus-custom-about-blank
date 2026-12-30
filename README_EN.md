@@ -44,7 +44,12 @@ Custom About Blank enhances Obsidian's empty new tab directly. It brings search,
 
 - Built-in file count and vault storage statistics.
 - Custom file statistics with nested condition groups, property suggestions, multiple comparison operators, and properties discovered from the actual vault, following the interaction model of Obsidian Bases.
-- Anniversary and countdown date statistics.
+- Anniversaries count days elapsed since a date on or before today. New countdowns default to a single date and can repeat weekly, monthly or yearly. Existing countdowns still repeat yearly.
+- For anniversaries and one-time countdowns, click the year, month or day to open the calendar. Type digits, use the arrow keys or paste a full date. Press Enter to confirm the date or Escape to restore it. You can also pick a day in the calendar. Confirm the form to save.
+- The new tab shows days remaining, marks the event day, then counts elapsed days for one-time events. Recurring events skip nonexistent dates such as February 29 in common years. Choose the last day of the month to include every month.
+- Pick a month and day for yearly countdowns or a day for monthly countdowns. Type digits or use the arrow keys to adjust a segment. Escape closes the picker.
+- Turn on the festival toggle in the default statistics group to follow the main solar and lunar festivals from [lunar-typescript](https://github.com/6tail/lunar-typescript), plus Qingming and the winter solstice. Names are combined when events coincide. Calculations run offline and exclude public holiday schedules. The toggle starts off unless you already added a festival statistic.
+- Both layouts scale long statistic labels and values to fit.
 - Click a custom file statistic to open its matching file list.
 - Drag statistics to exchange positions, with layout-specific motion for both 2D and 3D views.
 - Built-in, custom file, and date statistics use stable and distinct color semantics.

@@ -1,6 +1,7 @@
-// =============================================================================
-//                             日期统计类型定义
-// =============================================================================
+import { Solar } from "lunar-typescript";
+import isPlainObject from "../utils/isPlainObject";
+
+export const FESTIVAL_STAT_ID = "festival";
 
 export const DATE_STAT_TYPES = {
   anniversary: "anniversary",
@@ -8,12 +9,21 @@ export const DATE_STAT_TYPES = {
 } as const;
 
 export type DateStatType = typeof DATE_STAT_TYPES[keyof typeof DATE_STAT_TYPES];
+export type DateRepeat = "once" | "weekly" | "monthly" | "yearly";
 
 export interface DateStatDefinition {
   id: string;
   type: DateStatType;
   title: string;
-  date: string; // 'YYYY-MM-DD' for anniversary, 'MM-DD' for countdown
+  // 固定日期 YYYY-MM-DD, 每周 1 至 7, 每月 1 至 31 或 last, 每年 MM-DD.
+  date: string;
+  repeat?: DateRepeat;
+}
+
+export interface DateStatResult {
+  label: string;
+  days: number;
+  phase: "past" | "today" | "future";
 }
 
 export const createDateStat = (): DateStatDefinition => ({
@@ -23,141 +33,171 @@ export const createDateStat = (): DateStatDefinition => ({
   date: "",
 });
 
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null;
+const labels: Record<DateStatType, string> = {
+  anniversary: "纪念日",
+  countdown: "倒数日",
 };
 
-export const isDateStatDefinition = (value: unknown): value is DateStatDefinition => {
-  if (!isRecord(value)) {
-    return false;
-  }
+export const getDateStatTypeLabel = (type: DateStatType): string => labels[type];
+
+const isDateStatDefinition = (value: unknown): value is DateStatDefinition => {
+  if (!isPlainObject(value)) return false;
   return typeof value.id === "string"
-    && (value.type === DATE_STAT_TYPES.anniversary || value.type === DATE_STAT_TYPES.countdown)
     && typeof value.title === "string"
-    && typeof value.date === "string";
+    && typeof value.date === "string"
+    && (value.type === "anniversary" || value.type === "countdown")
+    && (value.repeat === undefined || value.repeat === "once" || value.repeat === "weekly"
+      || value.repeat === "monthly" || value.repeat === "yearly");
 };
 
-export const isDateStatComplete = (stat: DateStatDefinition): boolean => {
-  if (!stat.title.trim()) {
-    return false;
-  }
-  const match = stat.type === DATE_STAT_TYPES.anniversary
-    ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(stat.date.trim())
-    : /^(?:\d{4}-)?(\d{2})-(\d{2})$/.exec(stat.date.trim());
-  if (!match) {
-    return false;
-  }
-  const parts = stat.date.trim().split("-").map(Number);
-  const month = parts.length === 3 ? parts[1] : parts[0];
-  const day = parts.length === 3 ? parts[2] : parts[1];
-  if (month < 1 || month > 12 || day < 1 || day > 31) {
-    return false;
-  }
-  const year = parts.length === 3 ? parts[0] : 2000;
-  const date = new Date(year, month - 1, day);
-  return date.getFullYear() === year
-    && date.getMonth() === month - 1
-    && date.getDate() === day;
+export function getDateStatItemId(stat: DateStatDefinition, index: number): string {
+  return `date-${stat.id.trim() || index}`;
+}
+
+function readOrder(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+}
+
+export function readDateStatSettings(raw: Record<string, unknown>) {
+  const entries: unknown[] = Array.isArray(raw.dateStats) ? raw.dateStats : [];
+  const dateStats = entries.filter(isDateStatDefinition);
+  const statOrder = readOrder(raw.statOrder);
+  const dateStatOrder = readOrder(raw.dateStatOrder);
+  const hasFestival = entries.some(item => isPlainObject(item) && item.type === "festival");
+  const showFestival = typeof raw.showFestival === "boolean" ? raw.showFestival : hasFestival;
+  if (!hasFestival) return { dateStats, showFestival, statOrder, dateStatOrder };
+
+  // 旧节日占用自定义日期的槽位. 先转换旧索引和稳定 ID, 再按原列表补齐未拖排的项目.
+  const aliases = new Map<string, string>();
+  const originalOrder: string[] = [];
+  let dateIndex = 0;
+  entries.forEach((item, index) => {
+    let id: string;
+    if (isDateStatDefinition(item)) {
+      id = getDateStatItemId(item, dateIndex++);
+    } else if (isPlainObject(item) && item.type === "festival") {
+      id = FESTIVAL_STAT_ID;
+      if (typeof item.id === "string" && item.id.trim()) aliases.set(`date-${item.id.trim()}`, id);
+    } else return;
+    aliases.set(`date-${index}`, id);
+    originalOrder.push(id);
+  });
+  const saved = [...statOrder, ...dateStatOrder].map(id => aliases.get(id) ?? id);
+  return {
+    dateStats, showFestival,
+    statOrder: Array.from(new Set([...saved, ...originalOrder])),
+    dateStatOrder: [],
+  };
+}
+
+// 只取本地年月日. 用 UTC 零点表示日历日期, 避免夏令时和年份 1 至 99 的构造偏移.
+const dayMs = 86_400_000;
+const calendarDate = (year: number, month: number, day: number): Date => {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date;
 };
 
-// =============================================================================
-//                           日期统计算法
-// =============================================================================
+const localDay = (now: Date): Date => calendarDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
+export const todayKey = (now = new Date()): string => localDay(now).toISOString().slice(0, 10);
 
-/**
- * 计算纪念日天数: 目标日期距今的天数
- * 使用 UTC 日期避免时区问题 (业界标准做法)
- */
-export const calcAnniversaryDays = (dateStr: string): number => {
-  const target = new Date(dateStr + "T00:00:00");
-  if (Number.isNaN(target.getTime())) {
-    return 0;
+const dateOffset = (stat: DateStatDefinition, today: Date): number | null => {
+  const value = stat.date.trim();
+  const year = today.getUTCFullYear();
+  const month = today.getUTCMonth() + 1;
+  const daysUntil = (target: Date): number => (target.getTime() - today.getTime()) / dayMs;
+
+  // 旧倒数日即使保存了完整日期, 也一直按月日逐年重复.
+  const repeat = stat.type === "anniversary" ? "once" : stat.repeat ?? "yearly";
+  switch (repeat) {
+    case "once": {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+      const [y, m, d] = value.split("-").map(Number);
+      const target = calendarDate(y, m, d);
+      if (!y || target.getUTCMonth() + 1 !== m || target.getUTCDate() !== d) return null;
+      return daysUntil(target);
+    }
+    case "weekly":
+      return /^[1-7]$/.test(value) ? (Number(value) + 7 - today.getUTCDay()) % 7 : null;
+    case "monthly": {
+      if (value === "last") return daysUntil(calendarDate(year, month + 1, 0));
+      if (!/^([1-9]|[12]\d|3[01])$/.test(value)) return null;
+      const day = Number(value);
+      // RFC 5545: 跳过不存在的日期. 两个相邻月中至少一个有 31 天.
+      for (let i = 0; i <= 2; i++) {
+        const target = calendarDate(year, month + i, day);
+        if (target.getUTCDate() === day && target >= today) return daysUntil(target);
+      }
+      return null;
+    }
+    case "yearly": {
+      const matched = /^(?:\d{4}-)?(\d{2})-(\d{2})$/.exec(value);
+      if (!matched) return null;
+      const m = Number(matched[1]);
+      const d = Number(matched[2]);
+      // 跨过非闰世纪年时, 两次 2 月 29 日最长相隔 8 年.
+      for (let i = 0; i <= 8; i++) {
+        const target = calendarDate(year + i, m, d);
+        if (target.getUTCMonth() + 1 === m && target.getUTCDate() === d && target >= today) {
+          return daysUntil(target);
+        }
+      }
+      return null;
+    }
   }
-  const today = new Date();
-  const todayUTC = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  const targetUTC = Date.UTC(target.getFullYear(), target.getMonth(), target.getDate());
-  return Math.floor(Math.abs((todayUTC - targetUTC) / (1000 * 60 * 60 * 24)));
 };
 
-/**
- * 计算倒数日天数: 距离下一个目标日期还有多少天
- * 输入格式为 'MM-DD', 按年重复
- * 也兼容 'YYYY-MM-DD' 格式 (自动提取月日部分)
- * 若本年度目标已过 (diff < 0), 则计算到明年的天数
- * 若恰好是今天 (diff === 0), 则显示 0
- */
-export const calcCountdownDays = (dateStr: string): number => {
-  if (!dateStr || typeof dateStr !== "string") {
-    return 0;
+type Festival = { from: number; target: number; label: string };
+let festivalCache: Festival | null = null;
+
+const findFestival = (today: Date): Festival | null => {
+  const start = today.getTime();
+  try {
+    let solar = Solar.fromYmd(today.getUTCFullYear(), today.getUTCMonth() + 1, today.getUTCDate());
+    // 最迟在下一次元旦停止. 只取主要节日和指定节气, 不依赖年度放假安排.
+    for (let days = 0; days <= 366; days++, solar = solar.next(1)) {
+      const lunar = solar.getLunar();
+      const names = [...solar.getFestivals(), ...lunar.getFestivals()];
+      const term = lunar.getJieQi();
+      if (term === "清明") names.push("清明节");
+      if (term === "冬至") names.push(term);
+      if (names.length === 0) continue;
+      return { from: start, target: start + days * dayMs, label: names.join("·") };
+    }
+  } catch {
+    // 历法库不接受的日期不能中断其余统计项的渲染.
+    return null;
   }
-
-  const trimmed = dateStr.trim();
-  const parts = trimmed.split("-");
-
-  let month: number;
-  let day: number;
-
-  if (parts.length === 3) {
-    // YYYY-MM-DD 格式: 取后两位
-    month = parseInt(parts[1], 10);
-    day = parseInt(parts[2], 10);
-  } else if (parts.length === 2) {
-    // MM-DD 格式
-    month = parseInt(parts[0], 10);
-    day = parseInt(parts[1], 10);
-  } else {
-    return 0;
-  }
-
-  if (Number.isNaN(month) || Number.isNaN(day) || month < 1 || month > 12 || day < 1 || day > 31) {
-    return 0;
-  }
-
-  // 使用本地化日期比较以避免 UTC 边界问题
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const todayTime = today.getTime();
-
-  // 构造今年的目标日期
-  let target = new Date(today.getFullYear(), month - 1, day);
-  target.setHours(0, 0, 0, 0);
-
-  // 已过 (< 0) 才推到下一年; 正好今天 (=== 0) 显示 0
-  if (target.getTime() < todayTime) {
-    target = new Date(today.getFullYear() + 1, month - 1, day);
-    target.setHours(0, 0, 0, 0);
-  }
-
-  const diffMs = target.getTime() - todayTime;
-  const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-  return Math.max(0, diffDays);
+  return null;
 };
 
-/**
- * 计算日期统计项目的显示值
- */
-export const calcDateStatValue = (stat: DateStatDefinition): number => {
-  if (stat.type === DATE_STAT_TYPES.anniversary) {
-    return calcAnniversaryDays(stat.date);
+export const getFestivalResult = (now = new Date()): DateStatResult | null => {
+  if (!Number.isFinite(now.getTime())) return null;
+  const today = localDay(now);
+  const start = today.getTime();
+  if (!festivalCache || start < festivalCache.from || start > festivalCache.target) {
+    festivalCache = findFestival(today);
   }
-  return calcCountdownDays(stat.date);
+  if (!festivalCache) return null;
+  const days = (festivalCache.target - start) / dayMs;
+  return { label: festivalCache.label, days, phase: days ? "future" : "today" };
 };
 
-/**
- * 获取日期统计的类型标签
- */
-export const getDateStatTypeLabel = (type: DateStatType): string => {
-  return type === DATE_STAT_TYPES.anniversary ? "纪念日" : "倒数日";
+export const getDateStatResult = (stat: DateStatDefinition, now = new Date()): DateStatResult | null => {
+  if (!Number.isFinite(now.getTime())) return null;
+  const today = localDay(now);
+  const label = stat.title.trim();
+  if (!label) return null;
+  const offset = dateOffset(stat, today);
+  if (offset === null) return null;
+  return {
+    label,
+    days: Math.abs(offset),
+    phase: offset < 0 ? "past" : offset > 0 ? "future" : "today",
+  };
 };
 
-/**
- * 规范化日期统计定义数组
- */
-export const normalizeDateStatDefinitions = (value: unknown): DateStatDefinition[] => {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value
-    .map((item) => (isDateStatDefinition(item) ? item : null))
-    .filter((item): item is DateStatDefinition => item !== null);
+export const isDateStatComplete = (stat: DateStatDefinition, now = new Date()): boolean => {
+  const result = getDateStatResult(stat, now);
+  return result !== null && (stat.type !== "anniversary" || result.phase !== "future");
 };

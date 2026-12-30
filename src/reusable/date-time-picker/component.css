@@ -1,0 +1,328 @@
+.albus-custom-about-blank-dt-field,
+.albus-custom-about-blank-dt-popup {
+  box-sizing: border-box;
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.albus-custom-about-blank-dt-field.clickable-icon {
+  --no-tooltip: true;
+  --icon-size: var(--icon-s, 16px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-height: var(--input-height);
+  padding: var(--size-2-2) var(--size-2-3);
+  gap: var(--size-4-1);
+  font-weight: var(--font-medium);
+  color: var(--text-normal);
+  white-space: nowrap;
+}
+
+.albus-custom-about-blank-dt-field.has-active-menu {
+  background: var(--background-modifier-hover);
+}
+
+.albus-custom-about-blank-dt-icon {
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.albus-custom-about-blank-dt-field[data-kind="date"] {
+  width: max-content;
+  line-height: 1.3;
+}
+
+.albus-custom-about-blank-dt-field[data-kind="date"] .albus-custom-about-blank-dt-icon svg {
+  width: var(--icon-s, 16px);
+  height: var(--icon-s, 16px);
+}
+
+.albus-custom-about-blank-dt-field[data-kind="date"][aria-expanded="true"] .date-input-segment[tabindex="0"] {
+  border-radius: 2px;
+  background-color: var(--text-selection);
+}
+
+.albus-custom-about-blank-dt-field[data-kind="date"] .date-input-segment:first-child {
+  min-width: 4ch;
+}
+
+.albus-custom-about-blank-dt-field[data-kind="date"][aria-invalid="true"] .date-input-segment[tabindex="0"] {
+  text-decoration: underline var(--text-error);
+}
+
+.albus-custom-about-blank-dt-field .albus-custom-about-blank-dt-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  font-weight: var(--font-medium);
+  cursor: inherit;
+}
+
+.albus-custom-about-blank-dt-field .date-input-placeholder {
+  color: var(--text-muted);
+}
+
+.albus-custom-about-blank-dt-field .date-input-segment {
+  cursor: text;
+  color: var(--text-normal);
+}
+
+.albus-custom-about-blank-dt-field .date-input-segment:focus {
+  outline: none;
+  background-color: var(--text-selection);
+}
+
+.albus-custom-about-blank-dt-field .date-input-literal {
+  color: var(--input-date-separator, var(--text-muted));
+}
+
+.albus-custom-about-blank-dt-field:not([data-kind="time"]) .date-input-literal {
+  color: inherit;
+}
+
+.albus-custom-about-blank-dt-field[data-kind="partial"],
+.albus-custom-about-blank-dt-popup[data-kind="partial"] {
+  width: max-content;
+}
+
+.albus-custom-about-blank-dt-popup[data-kind="partial"] .time-picker-column {
+  flex: 1 1 auto;
+}
+
+.albus-custom-about-blank-dt-field[data-kind="time"],
+.albus-custom-about-blank-dt-popup[data-kind="time"] {
+  width: 6.5em;
+}
+
+.albus-custom-about-blank-dt-field.is-hour12,
+.albus-custom-about-blank-dt-popup.is-hour12 {
+  width: 9em;
+}
+
+.albus-custom-about-blank-dt-popup.is-hour12 .time-picker-column:first-child {
+  flex: 1.9 1 0;
+}
+
+.albus-custom-about-blank-dt-field[data-kind="time"] .date-input-segment + .date-input-segment {
+  margin-inline-start: var(--size-2-2);
+}
+
+.albus-custom-about-blank-dt-field [hidden], .albus-custom-about-blank-dt-popup [hidden] {
+  display: none;
+}
+
+.albus-custom-about-blank-dt-popup .time-picker-item[aria-disabled="true"] {
+  color: var(--text-faint);
+  pointer-events: none;
+}
+
+/* 新版宿主使用原生时间列样式, 低优先级规则兼容较早版本. */
+:where(.albus-custom-about-blank-dt-popup) {
+  --no-tooltip: true;
+  z-index: var(--layer-notice, 1000);
+  display: flex;
+  gap: var(--size-2-1);
+  padding: 0 var(--menu-padding, var(--size-4-1));
+  font-family: var(--font-interface);
+  background: var(--menu-background, var(--background-primary));
+  border: var(--menu-border-width, 1px) solid var(--menu-border-color, var(--background-modifier-border));
+  border-radius: var(--menu-radius, var(--radius-m));
+  box-shadow: var(--menu-shadow, var(--shadow-s));
+}
+
+:where(.albus-custom-about-blank-dt-popup) .time-picker-column {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  --albus-custom-about-blank-dt-row: calc(var(--size-4-4) + 2 * var(--size-2-2));
+  max-height: min(calc(9 * var(--albus-custom-about-blank-dt-row) + 2 * var(--size-2-3)), 45vh);
+  padding-block: var(--size-2-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:where(.albus-custom-about-blank-dt-popup) .time-picker-item {
+  padding: var(--size-2-2) var(--size-4-2);
+  border-radius: var(--radius-m);
+  font-size: var(--font-ui-small);
+  line-height: var(--size-4-4);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+  cursor: var(--cursor);
+}
+
+:where(.albus-custom-about-blank-dt-popup) .time-picker-item:hover {
+  background-color: var(--date-picker-day-background-hover, var(--background-modifier-hover));
+}
+
+:where(.albus-custom-about-blank-dt-popup) .time-picker-item.is-selected {
+  background-color: var(--date-picker-day-selected-background, var(--interactive-accent));
+  color: var(--date-picker-day-selected-color, var(--text-on-accent));
+  font-weight: var(--date-picker-day-selected-font-weight, var(--font-medium));
+}
+
+.albus-custom-about-blank-dt-popup[data-kind="date"] {
+  display: block;
+  width: min(258px, calc(100vw - 16px));
+  padding: 7px;
+  color: var(--text-normal);
+}
+
+.albus-custom-about-blank-dt-popup:has(> .albus-custom-about-blank-dt-calendar[data-mode="week"]) {
+  width: min(296px, calc(100vw - 16px));
+}
+
+.albus-custom-about-blank-dt-calendar {
+  font-family: var(--font-interface);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-normal);
+  line-height: 1.3;
+}
+
+.albus-custom-about-blank-dt-head {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 27px minmax(0, 1fr) 27px;
+  height: 34px;
+}
+
+.albus-custom-about-blank-dt-calendar:is([data-mode="day"], [data-mode="week"]) .albus-custom-about-blank-dt-head {
+  grid-template-columns: 27px 27px minmax(0, 1fr) 27px 27px;
+}
+
+.albus-custom-about-blank-dt-title {
+  text-align: center;
+  font-weight: var(--font-semibold);
+  white-space: nowrap;
+}
+
+.albus-custom-about-blank-dt-head button.clickable-icon {
+  --icon-size: 16px;
+  --no-tooltip: false;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.albus-custom-about-blank-dt-grid {
+  --no-tooltip: true;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: 28px repeat(6, 32px);
+  align-items: stretch;
+}
+
+.albus-custom-about-blank-dt-weekday {
+  align-self: center;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.albus-custom-about-blank-dt-grid button.albus-custom-about-blank-dt-cell {
+  --no-tooltip: true;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 1px;
+  width: 100%;
+  height: 100%;
+  font: inherit;
+  border-radius: var(--radius-m);
+  color: inherit;
+  background: transparent;
+  box-shadow: none;
+}
+
+.albus-custom-about-blank-dt-cell > span {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  height: 100%;
+  border-radius: var(--radius-m);
+}
+
+.albus-custom-about-blank-dt-cell.is-adjacent > span,
+.albus-custom-about-blank-dt-cell > .is-adjacent {
+  color: var(--text-faint);
+}
+
+.albus-custom-about-blank-dt-cell:not(:disabled):hover > span {
+  background-color: var(--date-picker-day-background-hover, var(--background-modifier-hover));
+}
+
+.albus-custom-about-blank-dt-cell.is-today > span,
+.albus-custom-about-blank-dt-cell > .is-today {
+  color: var(--text-accent);
+  font-weight: var(--font-bold);
+}
+
+.albus-custom-about-blank-dt-grid .albus-custom-about-blank-dt-cell.is-range {
+  background: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+  border-radius: 0;
+}
+
+.albus-custom-about-blank-dt-grid .albus-custom-about-blank-dt-cell.is-start {
+  border-start-start-radius: var(--radius-m);
+  border-end-start-radius: var(--radius-m);
+}
+
+.albus-custom-about-blank-dt-grid .albus-custom-about-blank-dt-cell.is-end {
+  border-start-end-radius: var(--radius-m);
+  border-end-end-radius: var(--radius-m);
+}
+
+.albus-custom-about-blank-dt-grid .albus-custom-about-blank-dt-cell:is(.is-selected, .is-start, .is-end) > span {
+  background: var(--date-picker-day-selected-background, var(--interactive-accent));
+  color: var(--date-picker-day-selected-color, var(--text-on-accent));
+  font-weight: var(--font-medium);
+}
+
+.albus-custom-about-blank-dt-grid .albus-custom-about-blank-dt-cell:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: -2px;
+}
+
+.albus-custom-about-blank-dt-grid .albus-custom-about-blank-dt-cell:disabled {
+  opacity: 0.38;
+}
+
+.albus-custom-about-blank-dt-calendar[data-mode="week"] .albus-custom-about-blank-dt-grid,
+.albus-custom-about-blank-dt-calendar[data-mode="week"] .albus-custom-about-blank-dt-cell {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+.albus-custom-about-blank-dt-calendar[data-mode="week"] .albus-custom-about-blank-dt-cell {
+  grid-column: 1 / -1;
+}
+
+.albus-custom-about-blank-dt-calendar[data-mode="week"] .albus-custom-about-blank-dt-cell.is-selected {
+  background: var(--interactive-accent);
+}
+
+.albus-custom-about-blank-dt-calendar:is([data-mode="month"], [data-mode="year"]) .albus-custom-about-blank-dt-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, 55px);
+}
+
+.albus-custom-about-blank-dt-range,
+.albus-custom-about-blank-dt-range > div {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-1);
+}
+
+.albus-custom-about-blank-dt-duration {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  padding: var(--size-2-1) var(--size-2-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+}

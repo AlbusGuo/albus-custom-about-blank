@@ -1,0 +1,18 @@
+{
+  "id": "forms/date-time-picker",
+  "version": "1.1.0",
+  "hashes": {
+    "calendar.ts": "3d14d1ce4761b74fa0e1e24627870a81ea38017be8f3e6686270eba6025df729",
+    "civil.ts": "c352e1b99be9acb3ec4716bff5b6143dda8f08ad9fddb4395dc82a607460b366",
+    "component.css": "e8a0bd11ea670cfb79585e28fe52e9f9812f8273e0bfc25c26843bf7c7f33b50",
+    "date.ts": "e9c72924f2e76fa7b4b2c4ff3f7f487d84db15bd99c7401a58e9e2cfee9dce57",
+    "editor.ts": "079a5a248398a0360a871218dd6244a2e7a5a1b3b55bf1d602c2850da115b15a",
+    "field.ts": "44c6d51a969e45cdd9f86b732917c7f3bc2f616c953f440f664ee4f6fc8d300a",
+    "index.ts": "590a6e9db7e0e8ea6f5cca8f28d0387bdcc78d87438846828ccde53e3b0cef30",
+    "ranges.ts": "e55aaf20a140ec3563b29b3905cee5871e406d8d65dc24f93d990057e9cfd694",
+    "recurring.ts": "d1ae1eec1fbbbfe6c36318bbc45142600da7981ce90ef1136bd67a70bf569107",
+    "segments.ts": "30ee7c6ac40db3c065b551afddde3c6f59f6dcf3383fe4f967dfa428f2afa523",
+    "time.ts": "4e3d6d77faa79a9609894dd055921cd67d83f37d70aee82f63c903832fd0410d"
+  },
+  "provenance": "基于两库共同需求和 Custom About Blank 的分段交互整理. Super Daily Notes 只提供行为参考并接入分段编辑, 未向本资源复制 AGPL 源码或样式. 公共实现使用 Obsidian 公开组件与宿主类, 不包含宿主代码、图标资源、其他插件的业务或授权实现. 保留 CAB 的 MIT 声明."
+}

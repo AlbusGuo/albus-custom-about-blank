@@ -35,6 +35,7 @@ export interface AboutBlankSettings {
   showStats: boolean;
   showFileCount: boolean;
   showStorageSize: boolean;
+  showFestival: boolean;
   heatmapEnabled: boolean;
   heatmapDataSource: string;
   heatmapColorSegments: Array<{ min: number; max: number; color: string }>;
@@ -76,6 +77,7 @@ const DEFAULT_SETTINGS: AboutBlankSettings = {
   showStats: true,
   showFileCount: true,
   showStorageSize: true,
+  showFestival: false,
   heatmapEnabled: true,
   heatmapDataSource: "note.created",
   heatmapColorSegments: [

@@ -1,0 +1,8 @@
+{
+  "id": "interaction/anchored-panel",
+  "version": "1.0.0",
+  "hashes": {
+    "index.ts": "135adf823c58b6a619a9a9af4e519c21884b2a2fd592f0e2acf5fe56e2e02dac"
+  },
+  "provenance": "按多个插件的共同需求独立实现. 来源仅供回查行为与适用范围, 不包含原插件专用逻辑和第三方素材."
+}

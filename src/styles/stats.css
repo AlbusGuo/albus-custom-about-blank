@@ -116,6 +116,43 @@
   font-size: 13px;
 }
 
+.about-blank-stats-bubble-label,
+.about-blank-stats-bubble-value {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  overflow: clip;
+  white-space: nowrap;
+}
+
+.about-blank-stat-text {
+  flex: none;
+  width: max-content;
+}
+
+.about-blank-stat-affix {
+  font-size: 0.72em;
+  font-weight: 500;
+}
+
+.about-blank-stats-classic .about-blank-stats-bubble-left
+  :is(.about-blank-stats-bubble-label, .about-blank-stats-bubble-value) {
+  justify-content: flex-end;
+}
+
+.about-blank-stats-classic .about-blank-stats-bubble-right
+  :is(.about-blank-stats-bubble-label, .about-blank-stats-bubble-value) {
+  justify-content: flex-start;
+}
+
+.about-blank-stats-classic .about-blank-stats-bubble-left .about-blank-stat-text {
+  transform-origin: right center;
+}
+
+.about-blank-stats-classic .about-blank-stats-bubble-right .about-blank-stat-text {
+  transform-origin: left center;
+}
+
 .about-blank-stats-bubble-left.is-clickable-file-stat,
 .about-blank-stats-bubble-right.is-clickable-file-stat {
   cursor: pointer;
@@ -395,17 +432,15 @@
 .about-blank-stats-classic .about-blank-stats-bubble-label {
   max-width: 100%;
   margin: 0;
-  overflow: hidden;
   color: var(--text-muted);
   font-size: 10px;
   font-weight: 560;
   line-height: 1;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .about-blank-stats-classic
-  :is(.is-builtin-stat, .is-file-stat)
+  .is-file-family
   .about-blank-stats-bubble-label {
   color: color-mix(
     in srgb,

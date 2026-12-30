@@ -27,12 +27,10 @@ import {
 
 import {
   DateStatEditorModal,
+  dateStatSummary,
 } from "src/settings/dateStatStudioModal";
 
-import {
-  type DateStatDefinition,
-  getDateStatTypeLabel,
-} from "src/settings/dateStatTypes";
+import { type DateStatDefinition } from "src/settings/dateStatTypes";
 
 import {
   countCustomStatFilterConditions,
@@ -756,6 +754,25 @@ export class AboutBlankSettingTab extends PluginSettingTab {
           });
       });
 
+      builtinGroup.addSetting(setting => {
+        setting.setName("节日")
+          .setDesc("自动倒数到最近的公历或农历节日, 包括清明和冬至")
+          .addToggle(toggle => toggle.setValue(this.plugin.settings.showFestival)
+            .onChange(async value => {
+              const previous = this.plugin.settings.showFestival;
+              this.plugin.settings.showFestival = value;
+              try {
+                await this.plugin.saveSettings();
+              } catch (error) {
+                if (this.plugin.settings.showFestival === value) {
+                  this.plugin.settings.showFestival = previous;
+                  toggle.setValue(previous);
+                }
+                loggerOnError(error, "保存节日开关失败\n(About Blank)");
+              }
+            }));
+      });
+
       this.addSectionHeading(
         containerEl,
         "文件统计",
@@ -829,7 +846,7 @@ export class AboutBlankSettingTab extends PluginSettingTab {
           dateStatsGroup.addSetting((statHeaderSetting) => {
             statHeaderSetting
               .setName(stat.title.trim() || `日期统计 ${index + 1}`)
-              .setDesc(this.getDateStatSummary(stat));
+              .setDesc(dateStatSummary(stat));
             statHeaderSetting.settingEl.addClass('about-blank-stat-setting');
 
             statHeaderSetting.addExtraButton((button) => {
@@ -860,12 +877,6 @@ export class AboutBlankSettingTab extends PluginSettingTab {
 
   };
 
-  private getDateStatSummary = (stat: DateStatDefinition): string => {
-    const typeLabel = getDateStatTypeLabel(stat.type);
-    const dateLabel = stat.date;
-    return `${typeLabel} - ${dateLabel || "未设置日期"}`;
-  };
-
   private getCustomStatSummary = (stat: CustomStatDefinition): string => {
     const conjunctionText = stat.filters.conjunction === CUSTOM_STAT_FILTER_CONJUNCTIONS.and
       ? "根组条件: 全部满足"
@@ -892,11 +903,8 @@ export class AboutBlankSettingTab extends PluginSettingTab {
   private openDateStatEditor(stat?: DateStatDefinition): void {
     if (this.statEditor) return;
     this.statEditor = new DateStatEditorModal(this.app, stat, {
-      onSubmit: next => this.saveStat(
-        () => this.plugin.settings.dateStats,
-        next,
-        stat, item => item,
-      ),
+      sourceEl: this.containerEl,
+      onSubmit: next => this.saveStat(() => this.plugin.settings.dateStats, next, stat, item => item),
       onClose: () => { this.statEditor = null; },
     });
     this.statEditor.open();

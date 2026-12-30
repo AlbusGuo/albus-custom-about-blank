@@ -31,9 +31,9 @@ import {
 } from "src/utils/customStatQuery";
 
 import {
-  type DateStatDefinition,
-  calcDateStatValue,
-  normalizeDateStatDefinitions,
+  FESTIVAL_STAT_ID,
+  getDateStatItemId,
+  readDateStatSettings,
 } from "src/settings/dateStatTypes";
 
 import {
@@ -56,6 +56,7 @@ import {
 
 import { FileListModal } from "src/ui/fileListModal";
 
+import { appendStatText, watchStatContent } from "src/ui/statContent";
 import { PointerSortController } from "src/ui/pointerSort";
 
 import { PixelWordmarkEngine } from "src/ui/pixelWordmarkEngine";
@@ -78,14 +79,12 @@ import {
 } from "src/newTab/layoutTypes";
 // =============================================================================
 
-type StatItemKind = "default" | "file" | "date";
 type StatItemFamily = "file" | "date";
-type StatItem = {
+type StatItem = { id: string; kind: "date" } | {
   id: string;
   label: string;
   value: number | string;
-  kind: StatItemKind;
-  dateStatType?: string;
+  kind: "default" | "file";
   files?: TFile[];
 };
 type HeatmapDateCountMap = Record<string, number>;
@@ -133,10 +132,7 @@ export default class AboutBlank extends Plugin {
   private statsCache: StatItem[] | null = null;
   private statsCacheTimestamp: number = 0;
   private readonly STATS_CACHE_DURATION = 5000;
-  private statSortControllers = new Map<
-    Element,
-    PointerSortController<HTMLElement | SVGElement>
-  >();
+  private statLayers = new Map<Element, () => void>();
   private readonly shortcutSorts = new Map<HTMLElement, PointerSortController<HTMLElement>>();
   private readonly shortcutActions = new WeakMap<HTMLElement, Action>();
   private savingShortcutOrder = false;
@@ -315,8 +311,8 @@ export default class AboutBlank extends Plugin {
     this.newTabLayoutFrames.clear();
     this.newTabLayoutActionElements.forEach((actionEl) => actionEl.remove());
     this.newTabLayoutActionElements.clear();
-    this.statSortControllers.forEach((controller) => controller.destroy());
-    this.statSortControllers.clear();
+    this.statLayers.forEach(dispose => dispose());
+    this.statLayers.clear();
     this.shortcutSorts.forEach((controller) => controller.destroy());
     this.shortcutSorts.clear();
     this.pixelWordmarkFrames.forEach((frame) => window.cancelAnimationFrame(frame));
@@ -406,7 +402,7 @@ export default class AboutBlank extends Plugin {
   private applyStatsSettings = (renderImmediately = true): void => {
     this.statsCache = null;
     this.getOpenNewTabContexts().forEach(({ container }) => {
-      this.destroyStatSortControllersIn(container);
+      this.destroyStatLayersIn(container);
       container.querySelectorAll('.about-blank-stats-bubbles')
         .forEach((element) => element.remove());
       container.querySelectorAll<SVGSVGElement>(
@@ -442,10 +438,7 @@ export default class AboutBlank extends Plugin {
     sanitizedSettings.shortcutGroupTrigger = loadedSettingsRecord.shortcutGroupTrigger === "hover" ? "hover" : "click";
     if (!Array.isArray(sanitizedSettings.actions)) sanitizedSettings.actions = [];
     sanitizedSettings.customStats = normalizeCustomStatDefinitions(loadedSettingsRecord.customStats);
-    sanitizedSettings.dateStats = normalizeDateStatDefinitions(loadedSettingsRecord.dateStats);
-    sanitizedSettings.dateStatOrder = Array.isArray(loadedSettingsRecord.dateStatOrder)
-      ? loadedSettingsRecord.dateStatOrder.filter((id: unknown) => typeof id === "string")
-      : [];
+    Object.assign(sanitizedSettings, readDateStatSettings(loadedSettings));
     sanitizedSettings.newTabLayout = normalizeNewTabLayout(
       loadedSettingsRecord.newTabLayout,
       loadedSettings as { heatmapStyle?: "flat" | "isometric" },
@@ -729,7 +722,7 @@ export default class AboutBlank extends Plugin {
       }
       const componentId = child.dataset.componentId as NewTabComponentId | undefined;
       if (componentId && !activeComponentIds.has(componentId)) {
-        this.destroyStatSortControllersIn(child);
+        this.destroyStatLayersIn(child);
         if (componentId === "shortcuts" && child.contains(actionListEl)) {
           container.insertBefore(actionListEl, stackEl.nextSibling);
         }
@@ -1032,7 +1025,7 @@ export default class AboutBlank extends Plugin {
       )
       : null;
     if (classicStatsEl) {
-      this.destroyStatSortControllersIn(classicStatsEl);
+      this.destroyStatLayersIn(classicStatsEl);
       classicStatsEl.remove();
       (container.ownerDocument.defaultView ?? window).requestAnimationFrame(() => {
         if (container.isConnected) {
@@ -1148,7 +1141,7 @@ export default class AboutBlank extends Plugin {
     container?.querySelectorAll('.about-blank-embedded-search').forEach((el) => el.remove());
     container?.querySelectorAll('.about-blank-heatmap-container').forEach((el) => el.remove());
     if (container) {
-      this.destroyStatSortControllersIn(container);
+      this.destroyStatLayersIn(container);
     }
     container?.querySelectorAll('.about-blank-stats-bubbles').forEach((el) => el.remove());
     componentStack?.remove();
@@ -1186,10 +1179,10 @@ export default class AboutBlank extends Plugin {
         cleanup(true);
       }
     });
-    this.statSortControllers.forEach((controller, rootEl) => {
+    this.statLayers.forEach((dispose, rootEl) => {
       if (!rootEl.isConnected) {
-        controller.destroy();
-        this.statSortControllers.delete(rootEl);
+        dispose();
+        this.statLayers.delete(rootEl);
       }
     });
     this.pixelWordmarkEngines.forEach((engine, container) => {
@@ -1304,6 +1297,7 @@ export default class AboutBlank extends Plugin {
   // ---------------------------------------------------------------------------
 
   refreshAllNewTabs = (): void => {
+    this.statsCache = null;
     const activeLeaf = this.app.workspace.getMostRecentLeaf();
     const emptyLeaves = this.app.workspace.getLeavesOfType(UNSAFE_VIEW_TYPES.empty);
     if (emptyLeaves.length === 0) {
@@ -2164,7 +2158,7 @@ export default class AboutBlank extends Plugin {
         this.getOpenNewTabContexts().forEach(({ container }) => {
           const heatmapEl = this.getComponentShell(container, "heatmap");
           if (heatmapEl) {
-            this.destroyStatSortControllersIn(heatmapEl);
+            this.destroyStatLayersIn(heatmapEl);
             heatmapEl.remove();
           }
           container.querySelectorAll('.about-blank-heatmap-container')
@@ -2296,18 +2290,13 @@ export default class AboutBlank extends Plugin {
     return stableId ? `custom-${stableId}` : `custom-${index}`;
   };
 
-  private getDateStatItemId = (stat: DateStatDefinition, index: number): string => {
-    const stableId = stat.id.trim();
-    return stableId ? `date-${stableId}` : `date-${index}`;
-  };
-
   syncStatDefinitionOrder = (kind: "custom" | "date"): void => {
     if (this.settings.statOrder.length === 0) {
       return;
     }
     const desiredIds = kind === "custom"
       ? this.settings.customStats.map((stat, index) => this.getCustomStatItemId(stat, index))
-      : this.settings.dateStats.map((stat, index) => this.getDateStatItemId(stat, index));
+      : this.settings.dateStats.map((stat, index) => getDateStatItemId(stat, index));
     const desiredIdSet = new Set(desiredIds);
     let desiredIndex = 0;
     const nextOrder = this.resolveLegacyStatOrder(this.settings.statOrder).map((id) => {
@@ -2334,7 +2323,7 @@ export default class AboutBlank extends Plugin {
     return [
       `is-${stat.kind}-stat`,
       `is-${this.getStatFamily(stat)}-family`,
-      stat.kind === "default" ? "is-builtin-stat" : "is-user-stat",
+      stat.kind === "default" || stat.id === FESTIVAL_STAT_ID ? "is-builtin-stat" : "is-user-stat",
     ];
   };
 
@@ -2352,6 +2341,16 @@ export default class AboutBlank extends Plugin {
     });
     return groupedStats;
   };
+
+  private appendStatContent(bubble: HTMLElement, stat: StatItem): void {
+    if (stat.kind === "date") {
+      // 日期显示随自然日变化, 缓存只保留其排序标识.
+      appendStatText(bubble, "", "");
+      return;
+    }
+    appendStatText(bubble, stat.label, String(stat.value));
+    this.addStatFileListInteraction(bubble, stat);
+  }
 
   private addStatFileListInteraction = (
     element: HTMLElement,
@@ -2391,24 +2390,24 @@ export default class AboutBlank extends Plugin {
       legacyIdMap.set(`custom-${index}`, this.getCustomStatItemId(stat, index));
     });
     this.settings.dateStats.forEach((stat, index) => {
-      legacyIdMap.set(`date-${index}`, this.getDateStatItemId(stat, index));
+      legacyIdMap.set(`date-${index}`, getDateStatItemId(stat, index));
     });
 
     return Array.from(new Set(order.map((id) => legacyIdMap.get(id) ?? id)));
   };
 
-  private destroyStatSortControllersIn = (container: Element): void => {
-    this.statSortControllers.forEach((controller, rootEl) => {
+  private destroyStatLayersIn = (container: Element): void => {
+    this.statLayers.forEach((dispose, rootEl) => {
       if (rootEl === container || container.contains(rootEl)) {
-        controller.destroy();
-        this.statSortControllers.delete(rootEl);
+        dispose();
+        this.statLayers.delete(rootEl);
       }
     });
   };
 
   private rerenderStats = (): void => {
     this.getOpenNewTabContexts().forEach(({ container }) => {
-      this.destroyStatSortControllersIn(container);
+      this.destroyStatLayersIn(container);
       container.querySelectorAll('.about-blank-stats-bubbles')
         .forEach((element) => element.remove());
       container.querySelectorAll<SVGSVGElement>(
@@ -2456,10 +2455,12 @@ export default class AboutBlank extends Plugin {
     });
   };
 
-  private setupStatPointerSort = (
+  private setupStatLayer = (
     rootEl: HTMLElement | SVGSVGElement,
   ): void => {
-    this.statSortControllers.get(rootEl)?.destroy();
+    this.statLayers.get(rootEl)?.();
+    const dates = new Map(this.settings.dateStats.map((stat, index) => [getDateStatItemId(stat, index), stat]));
+    const stopWatching = watchStatContent(rootEl, dates);
     const isIsometric = rootEl.namespaceURI === "http://www.w3.org/2000/svg";
     const itemSelector = isIsometric
       ? ".about-blank-stat-platform[data-stat-id]"
@@ -2475,6 +2476,7 @@ export default class AboutBlank extends Plugin {
     };
     const sortableItems = rootEl.querySelectorAll(itemSelector);
     if (sortableItems.length < 2) {
+      this.statLayers.set(rootEl, stopWatching);
       return;
     }
 
@@ -2504,7 +2506,10 @@ export default class AboutBlank extends Plugin {
         this.commitStatPointerOrder(orderedIds, sourceId);
       },
     });
-    this.statSortControllers.set(rootEl, controller);
+    this.statLayers.set(rootEl, () => {
+      stopWatching();
+      controller.destroy();
+    });
   };
 
   // 创建统计气泡
@@ -2551,6 +2556,10 @@ export default class AboutBlank extends Plugin {
           });
         }
 
+        if (this.settings.showFestival) {
+          baseStats.push({ id: FESTIVAL_STAT_ID, kind: "date" });
+        }
+
         // 自定义统计项目
         const customStatsItems: StatItem[] = customStats.map((stat, index) => {
           const matchingFiles = fileContexts
@@ -2567,11 +2576,8 @@ export default class AboutBlank extends Plugin {
 
         // 日期统计项目
         const dateStatsItems: StatItem[] = this.settings.dateStats.map((stat, index) => ({
-          id: this.getDateStatItemId(stat, index),
-          label: stat.title || `日期统计${index + 1}`,
-          value: calcDateStatValue(stat),
+          id: getDateStatItemId(stat, index),
           kind: "date",
-          dateStatType: stat.type,
         }));
 
         // 合并所有统计项目并缓存
@@ -2720,9 +2726,6 @@ export default class AboutBlank extends Plugin {
         const bubble = document.createElement('div');
         bubble.className = isLeft ? 'about-blank-stats-bubble-left' : 'about-blank-stats-bubble-right';
         bubble.classList.add(...this.getStatClassNames(stat));
-        if (stat.dateStatType) {
-          bubble.classList.add('is-date-stat', stat.dateStatType === 'anniversary' ? 'is-anniversary' : 'is-countdown');
-        }
         bubble.setAttribute('data-column', columnIndex.toString());
         bubble.setAttribute('data-row', rowIndex.toString());
         bubble.style.setProperty(
@@ -2734,23 +2737,13 @@ export default class AboutBlank extends Plugin {
         bubble.setAttribute('data-stat-order', statOrderIndex.toString());
         bubble.style.top = `${top}px`;
 
-        const label = document.createElement('div');
-        label.className = 'about-blank-stats-bubble-label';
-        label.textContent = stat.label;
-
-        const value = document.createElement('div');
-        value.className = 'about-blank-stats-bubble-value';
-        value.textContent = stat.value.toString();
-
-        bubble.appendChild(label);
-        bubble.appendChild(value);
-        this.addStatFileListInteraction(bubble, stat);
+        this.appendStatContent(bubble, stat);
 
         fragment.appendChild(bubble);
       });
 
       statsContainer.appendChild(fragment);
-      this.setupStatPointerSort(statsContainer);
+      this.setupStatLayer(statsContainer);
     });
   };
 
@@ -2795,11 +2788,7 @@ export default class AboutBlank extends Plugin {
       );
       const rowIndex = Math.floor(familyIndex / itemsPerRow);
       const positionInRow = familyIndex % itemsPerRow;
-      const rowStartIndex = rowIndex * itemsPerRow;
-      const itemsInRow = Math.min(
-        itemsPerRow,
-        familyStats[family].length - rowStartIndex,
-      );
+      const columns = Math.min(itemsPerRow, familyStats[family].length);
       const weekVector = {
         x: ISOMETRIC_TILE_HALF_WIDTH * platformWeekSpan,
         y: platformWeekSpan,
@@ -2808,8 +2797,8 @@ export default class AboutBlank extends Plugin {
         x: -ISOMETRIC_TILE_HALF_WIDTH * platformDaySpan,
         y: platformDaySpan,
       };
-      const rowFootprint = (itemsInRow * platformWeekSpan)
-        + (Math.max(0, itemsInRow - 1) * preferredWeekGap);
+      const rowFootprint = (columns * platformWeekSpan)
+        + (Math.max(0, columns - 1) * preferredWeekGap);
       const rowStartWeek = Math.max(1.5, (weekCount - rowFootprint) / 2);
       const week = rowStartWeek
         + (positionInRow * (platformWeekSpan + preferredWeekGap));
@@ -2888,12 +2877,6 @@ export default class AboutBlank extends Plugin {
           ? 'about-blank-stat-platform-left'
           : 'about-blank-stat-platform-right',
       );
-      if (stat.dateStatType) {
-        platformEl.classList.add(
-          'is-date-stat',
-          stat.dateStatType === 'anniversary' ? 'is-anniversary' : 'is-countdown',
-        );
-      }
 
       platformEl.append(
         createSvg('path', {
@@ -2938,23 +2921,10 @@ export default class AboutBlank extends Plugin {
         ? 'about-blank-stats-bubble-left'
         : 'about-blank-stats-bubble-right';
       bubble.classList.add(...this.getStatClassNames(stat));
-      if (stat.dateStatType) {
-        bubble.classList.add(
-          'is-date-stat',
-          stat.dateStatType === 'anniversary' ? 'is-anniversary' : 'is-countdown',
-        );
-      }
       bubble.setAttribute('data-stat-id', stat.id);
       bubble.setAttribute('data-stat-family', family);
 
-      const label = document.createElement('div');
-      label.className = 'about-blank-stats-bubble-label';
-      label.textContent = stat.label;
-      const value = document.createElement('div');
-      value.className = 'about-blank-stats-bubble-value';
-      value.textContent = stat.value.toString();
-      bubble.append(label, value);
-      this.addStatFileListInteraction(bubble, stat);
+      this.appendStatContent(bubble, stat);
 
       contentEl.appendChild(bubble);
       platformEl.appendChild(contentEl);
@@ -2963,7 +2933,7 @@ export default class AboutBlank extends Plugin {
 
     this.sortIsometricScene(svgEl);
     this.updateIsometricStatsViewBox(svgEl);
-    this.setupStatPointerSort(svgEl);
+    this.setupStatLayer(svgEl);
   };
 
   private updateIsometricStatsViewBox = (svgEl: SVGSVGElement): void => {
@@ -3446,7 +3416,7 @@ export default class AboutBlank extends Plugin {
         : null;
       const previousWeekCount = previousIsometricSvg?.dataset.weekCount;
       if (previousIsometricSvg) {
-        this.destroyStatSortControllersIn(previousIsometricSvg);
+        this.destroyStatLayersIn(previousIsometricSvg);
       }
       const retainedStats = previousIsometricSvg && this.settings.showStats
         ? Array.from(previousIsometricSvg.querySelectorAll<SVGElement>(
@@ -3474,7 +3444,7 @@ export default class AboutBlank extends Plugin {
           nextIsometricSvg.append(...retainedStats);
           this.sortIsometricScene(nextIsometricSvg);
           this.updateIsometricStatsViewBox(nextIsometricSvg);
-          this.setupStatPointerSort(nextIsometricSvg);
+          this.setupStatLayer(nextIsometricSvg);
         } else {
           this.globalRenderStatsImmediate?.();
         }
